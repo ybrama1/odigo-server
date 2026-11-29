@@ -18,7 +18,23 @@ Status). No dependencies (Python 3.10+).
 | 5 | Offline poll (empty), user search by nickname, chat partners list, chat mode, picture GET, Reconnect, ads/plugins/new-friends stubs | done, untested against the real client; which users ChatPartnersQuery returns is assumed |
 | 6 | Built-in bot user (`bot.py`): always online, in search/friends/ChatPartnersQuery, answers text messages | done, tested only against our own byte-level client |
 
+Verified means checked against the client's disassembly (`[V]` in the
+docs); every stage is still untested against the real client's behaviour
+unless a real log says otherwise (the AuthRequest and Login steps are the
+ones a real log has confirmed). Wire layouts are mostly `[V]`; what the
+server should *decide* (who ChatPartnersQuery returns, what the client does
+with a refusal) is `[I]`.
+
+## The bot
+
+User 99999, "Odigo Bot", is made at start-up. It is always online, found by
+search, friend list and chat-partner list like any user, and answers every
+plain text message sent to it. To change its reply, edit `answer(text)` in
+`odigo_server/bot.py`; nothing else needs to change.
+
 ## Run
+
+Needs Python 3.10+ and nothing else.
 
 ```
 python -m odigo_server              # ports 2562 (persistent TCP) and 80 (HTTP tunnel)
@@ -63,6 +79,8 @@ odigo_server/
   server.py      accept clients, detect transport, call the handlers
   handlers.py    what the server does with each request (one method each)
   store.py       SQLite users
+  auth.py        the login password hash the real client sends
+  bot.py         the built-in bot user; `answer()` is its reply
   responses.py   server -> client layouts and message builders
   transport.py   persistent-TCP and HTTP framing (both ways), fragments, zlib
   header.py      11-byte header

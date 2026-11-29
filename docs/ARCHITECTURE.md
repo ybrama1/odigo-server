@@ -12,6 +12,7 @@ in:   server.py     accept, detect transport, log, call the handlers
       messages.py   every request as one line of fields
       reader.py     big-endian primitives, bounds-checked
 act:  handlers.py   one on_<Message> method each; store.py keeps users
+      auth.py       the login password hash; bot.py the built-in bot user
 out:  responses.py  reply layouts and message builders
       transport.py  framing back to the client
 both: schema.py     the field language: decode_fields reads it, encode_fields writes it
@@ -61,6 +62,17 @@ stored as the opaque blob the client built and handed back the same way,
 numbered 1, 2, ... per recipient; a KeepAlive that reports sequence N lets the
 server drop everything up to N.
 
+**The password never crosses the wire.** The client sends an MD5 of a fixed
+prefix, the password and part of our key. `auth.py` repeats that, so the
+server compares hashes against the stored secret. It is a function of its
+own because it is the one piece of the protocol that is arithmetic, not layout.
+
+**The bot is an ordinary user row.** A row in `users` (made at start-up)
+gets search, GetUser, friend presence and ChatPartnersQuery for free, with no
+special case in those paths. Only two things know it exists: `_is_online`
+(always true) and `_bot_listens` (ACK, then a text reply from `bot.answer`).
+Swapping in an AI means changing that one function.
+
 **Storage is one SQLite file.** `store.py` keeps users (id, password,
 names) and friend pairs. Standard library only, readable with any SQLite tool.
 
@@ -79,5 +91,6 @@ why a misconfigured client looked like a dead server.
 checked against the spec and not against itself. `test_decode.py` covers
 primitives, header, representative messages, optional tails and the instant
 family; `test_transport.py` covers both framings, fragments, zlib and a real
-`OdigoServer` on a local port; `test_clientconfig.py` covers the pen file.
+`OdigoServer` on a local port (it waits for each arrival, so it does not depend on timing);
+`test_handlers.py` runs whole conversations (login, friends, messages, the bot) over real sockets; `test_clientconfig.py` covers the pen file.
 Run: `python -m unittest discover -s tests`.

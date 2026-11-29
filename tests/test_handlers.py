@@ -4,7 +4,8 @@ import threading
 import unittest
 
 from odigo_server import OdigoServer
-from odigo_server.handlers import Handlers, login_hash
+from odigo_server.auth import login_hash
+from odigo_server.handlers import Handlers
 from odigo_server.store import Store
 from odigo_server import bot
 from tests.test_decode import decode, instant

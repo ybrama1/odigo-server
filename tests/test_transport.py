@@ -1,6 +1,7 @@
 import io
 import socket
 import threading
+import time
 import unittest
 
 from odigo_server import FramingError, Header, OdigoServer
@@ -64,11 +65,12 @@ class ServerCase(unittest.TestCase):
         with socket.create_connection(self.server.server_address, timeout=5) as s:
             for chunk in chunks:
                 s.sendall(chunk)
-            for _ in range(500):
-                if len(self.messages) + len(self.errors) >= expect:
-                    return
-                self.changed.wait(0.01)
-            self.fail("nothing arrived")
+            deadline = time.monotonic() + 5
+            while len(self.messages) + len(self.errors) < expect:
+                if time.monotonic() > deadline:
+                    self.fail("nothing arrived")
+                self.changed.wait(0.05)
+                self.changed.clear()  # wait for the next arrival, not the one already counted
 
 
 class TestServer(ServerCase):
