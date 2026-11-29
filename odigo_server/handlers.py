@@ -4,6 +4,7 @@
 `on_<Name>` method is passed to `fallback` (e.g. a printer) and not answered.
 """
 
+import hashlib
 import logging
 import time
 
@@ -13,6 +14,18 @@ from .store import Store
 log = logging.getLogger(__name__)
 STATUS_OK, STATUS_REFUSED = 1, 3  # Login status: 1 ok, 2 = "already logged in" dialog [V Odigo.exe 0x4329d5], 3 = next branch (assumed bad password) [I]
 CRUD_CREATE, CRUD_DELETE = 0, 1   # [V CNwCrudFriendMessage::m_kACTION_*]
+
+
+# The 19 bytes the client puts in front of the password: "%c%c%c%c%c%c%cr v%c%c%c%c%c%c%c%c" [V 0x1006a024]
+HASH_PREFIX = bytes.fromhex("43551278fec53b12") + b"r v" + bytes.fromhex("f1f3059086acd3cc")
+
+
+def login_hash(password: bytes, key_blob: bytes) -> bytes:
+    """What the client sends instead of the password at login [V engine 0x1003acb0]:
+    MD5(prefix + password + the first 4 bytes of our key, inverted), with every byte
+    after the prefix XORed with 0x52. Reproduces the real client's hash [V from its log]."""
+    tail = password + bytes(~b & 0xFF for b in key_blob[:4])
+    return hashlib.md5(HASH_PREFIX + bytes(b ^ 0x52 for b in tail)).digest()
 
 
 class Handlers:
@@ -54,11 +67,13 @@ class Handlers:
         return dict(status=STATUS_OK, server_time=int(time.time()), registration_id=m.user_id)
 
     def _password_ok(self, user_id: int, password: bytes) -> bool:
-        """The real client logs in with `01 10` + a 16-byte hash built from the secret
-        (engine 0x1003acb0, not reproduced yet), so for that form we only check the user exists."""
+        """The real client sends `01 10` + login_hash. Its password is the registration
+        secret without the leading "R" [I: 'RtestPass' was registered, 'testPass' hashed].
+        Anything else is compared with the stored secret as it is."""
         if password[:2] == b"\x01\x10" and len(password) == 18:
-            log.info("login hash %s accepted without verification", password[2:].hex())
-            return self.store.get_user(user_id) is not None
+            row = self.store.get_password(user_id)
+            return row is not None and password[2:] == login_hash(
+                row.removeprefix(b"R"), self.key.public_blob())
         return self.store.check_password(user_id, password)
 
     def on_Logout(self, m, conn) -> None:

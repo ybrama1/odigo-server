@@ -159,6 +159,11 @@ fields below. Verified from the client's Decode functions.
   latest_version u16, download_url (u16 length + bytes), im_mask u8,
   is_representative, rep_description (u8 length + bytes), registration_id u64,
   irc_ip u32, irc_port u16.
+* Login password [V engine 0x1003acb0, reproduced against the real log]: the client
+  sends `01 10` + MD5(P + xor52(password + ~key[:4])) where P is the 19-byte prefix
+  built from the format "%c%c%c%c%c%c%cr v%c%c%c%c%c%c%c%c", key[:4] the first 4
+  bytes of the key blob from AuthResponse (`04 00 00 00` for ours), and xor52 XORs
+  each byte with 0x52. The password is the registration secret minus its leading "R" [I].
 * RegistrationResponse (135) [V Decode 0x1000f540, Encode 0x1000f3e0, getters]:
   registration_id u64, user_id u64, status u8 (1 = ok).
 * KeepAliveResponse (155) [V 0x100036b0]: first_offline u32, last_offline u32.

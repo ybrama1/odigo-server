@@ -58,9 +58,12 @@ class Store:
         rows = self._run(sql + " ORDER BY user_id LIMIT ? OFFSET ?", (*args, limit + 1, start)).fetchall()
         return [tuple(r) for r in rows[:limit]], len(rows) > limit
 
-    def check_password(self, user_id: int, password: bytes) -> bool:
+    def get_password(self, user_id: int) -> bytes | None:
         row = self._run("SELECT password FROM users WHERE user_id = ?", (user_id,)).fetchone()
-        return row is not None and row[0] == password
+        return row[0] if row else None
+
+    def check_password(self, user_id: int, password: bytes) -> bool:
+        return self.get_password(user_id) == password
 
     def set_friends(self, user_id: int, friend_ids: list[int]) -> None:
         """Replace the user's friend list."""

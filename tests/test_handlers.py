@@ -4,7 +4,7 @@ import threading
 import unittest
 
 from odigo_server import OdigoServer
-from odigo_server.handlers import Handlers
+from odigo_server.handlers import Handlers, login_hash
 from odigo_server.store import Store
 from tests.test_decode import instant
 from tests.wire import *
@@ -170,10 +170,18 @@ class TestServer(unittest.TestCase):
         user_id = c.register()
         self.assertEqual(c.login(user_id, b"nope")[1][4], 3)
 
-    def test_real_client_login_hash_is_accepted_for_known_users(self):
+    def test_login_hash_matches_the_one_the_real_client_sent(self):
+        # from the real log: password "testPass" (registered as "RtestPass"), our key starts 04 00 00 00
+        self.assertEqual(login_hash(b"testPass", b"\x04\x00\x00\x00" + bytes(254)).hex(),
+                         "e8b80ef3356ebba5d157183581dee069")
+
+    def test_real_client_login_hash_is_checked_against_the_stored_secret(self):
         c = Client(self)
-        user_id = c.register()
-        self.assertEqual(c.login(user_id, b"\x01\x10" + bytes(16))[1][4], 1)
+        user_id = c.register(b"RtestPass")
+        hashed = lambda pw: b"\x01\x10" + login_hash(pw, self.handlers.key.public_blob())
+        self.assertEqual(c.login(user_id, hashed(b"testPass"))[1][4], 1)
+        self.assertEqual(c.login(user_id, hashed(b"wrong"))[1][4], 3)
+        self.assertEqual(c.login(999, hashed(b"testPass"))[1][4], 3)
 
     def test_friends_see_each_other_come_and_go(self):
         a, b = Client(self), Client(self)
