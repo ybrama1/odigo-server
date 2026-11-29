@@ -136,6 +136,14 @@ request opcode + 128 (OdigoEngineDll 0x1001177f); ACK/NACK use opcodes 1 and
   tail. What the string is (probably the password) is [I]. Challenge type 1
   (Login without the preference flag) uses a different, constant-based
   path [V 0x1003acb0] that is not handled yet.
+* After the key exchange the client puts a block between the opcode and the
+  type byte of the header: `str8 base64 token | 16 bytes machine id |
+  u64 counter` (49 bytes; real capture of Registration). `strip_auth_block`
+  removes it. Its purpose is [I]; which messages carry it is unknown (seen
+  on Registration only). Registration's `password` field is then
+  `01 80 | 128-byte RSA block` (the block holds `'R' + secret`); the server
+  decrypts it and stores the secret. How Login presents the same secret is
+  not known yet (challenge type 1 path, engine 0x1003acb0 [I]).
 * Registration (7): the RSA tail has no length prefix, so it is kept raw
   right after the fixed demographics prefix. The demographics version tails
   are decoded for opcode 15 only.

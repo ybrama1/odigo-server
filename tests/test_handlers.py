@@ -47,6 +47,11 @@ REAL_AUTH_REQUEST = bytes.fromhex(
     "00 24 43 00 00 6b 41 00 01 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 c5 2d 97 3d 1a aa 90 bb 4f b6 6d a3 5b f1 38 c6 04 15 02")
 
 
+# The Registration the real client sent after our key: note the extra block after the opcode
+REAL_REGISTRATION = bytes.fromhex(
+    "00 07 18 46 6b 6f 6e 2b 5a 6b 6f 4e 74 52 56 53 7a 69 39 31 45 35 4c 47 41 3d 3d 5b fa ac 96 f6 bd 2b 89 40 65 ac fc 28 c0 67 91 00 00 00 00 00 00 4e a5 43 00 00 6b 46 00 01 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 5b fa ac 96 f6 bd 2b 89 40 65 ac fc 28 c0 67 91 82 01 80 a1 e4 d5 70 03 43 99 96 07 d1 a4 f0 7d b6 cc 9d 33 f1 f8 cd 64 12 60 27 1e c2 47 d9 ca ca 46 f5 0b 15 79 1f 0a 0c e3 de 61 86 e0 fa a4 f3 67 14 de 69 ab 60 97 1f ed a4 03 b9 13 a9 08 19 b0 2c 11 91 77 da cf 00 94 23 88 fd a5 aa 56 52 f2 4c 61 3d 02 07 6a 9c 64 22 cb 37 b6 90 05 4a f8 cb 73 78 70 4c 0a a1 01 48 9e 44 be 63 69 f4 8c 9d 77 ae ca cb 1e 21 cd 88 2d 82 94 e6 30 d5 ae 00 08 74 65 73 74 4e 61 6d 65 00 00 00 03 01 00 00 00 17 84 4e bb 00 00 00 00 00 00 01 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 0a 00 00 00 00 00 00 00 00 00 00 00 01 04 15")
+
+
 def encrypt_like_the_client(public_blob, secret):
     """PKCS#1 v1.5 type 2 with the public key, as CCryptoRsa::EncryptPublicImpl does."""
     exponent = int.from_bytes(public_blob[2:130], "big")
@@ -131,6 +136,21 @@ class TestServer(unittest.TestCase):
         self.assertEqual(key[:2], b"\x04\x00")  # 1024 bits
         secret = b"Rsecret"
         self.assertEqual(self.handlers.key.decrypt(encrypt_like_the_client(key, secret)), secret)
+
+    def test_the_real_registration_with_its_extra_header_block_is_accepted(self):
+        opcode, body = Client(self).call(REAL_REGISTRATION)
+        self.assertEqual(opcode, 135)
+        response_to, _, user_id, status = struct.unpack(">IQQB", body)
+        self.assertEqual((response_to, user_id, status), (0x6B46, 100000, 1))
+        self.assertEqual(self.handlers.store.get_user(100000), ("testName", ""))
+
+    def test_registration_stores_the_secret_encrypted_with_our_key(self):
+        key = self.handlers.key.public_blob()
+        client = Client(self)
+        secret = b"Rhunter2"
+        _, body = client.call(message(7, auth(0, b"\x01\x80" + encrypt_like_the_client(key, secret))
+                                      + DEMOGRAPHICS + b"x", msg_id=1))
+        self.assertTrue(self.handlers.store.check_password(100000, secret))
 
     def test_wrong_password_is_refused(self):
         c = Client(self)

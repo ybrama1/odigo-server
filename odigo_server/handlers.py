@@ -7,7 +7,7 @@
 import logging
 import time
 
-from . import keys, responses
+from . import responses
 from .store import Store
 
 log = logging.getLogger(__name__)
@@ -35,11 +35,13 @@ class Handlers:
         return dict(challenge_type=m.f_b1, key=self.key.public_blob())
 
     def on_Registration(self, m, conn) -> dict:
-        try:  # what the client encrypted with our key; its meaning is not known yet [I]
-            log.debug("registration secret: %r", self.key.decrypt(m.rsa_tail[-keys.SIZE:]))
+        password = m.password
+        try:  # the client sends `01 80 | block` encrypted with our key; the secret's meaning is [I]
+            password = self.key.decrypt(password[2:])
+            log.debug("registration secret: %r", password)
         except ValueError:
-            log.debug("registration has no encrypted secret we can read")
-        user_id = self.store.add_user(m.password, m.demographics["first_name"],
+            log.debug("registration password is not encrypted with our key")
+        user_id = self.store.add_user(password, m.demographics["first_name"],
                                       m.demographics["last_name"])
         return dict(status=STATUS_OK, registration_id=user_id, user_id=user_id)
 

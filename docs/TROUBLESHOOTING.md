@@ -34,3 +34,8 @@ The client connected to port 2562 and sent AuthRequest (opcode 36) every
 10 s, four times, then closed. The server had no reply for it, so the client
 never sent Registration. The captured request is `REAL_AUTH_REQUEST` in
 `tests/test_handlers.py`. Fixed by answering with the server RSA key.
+
+Second log: the client accepted the key and sent Registration, but with an
+extra 49-byte block after the opcode, so the header looked corrupt ("fragment
+numbers out of range"). `strip_auth_block` in `header.py` removes it; the
+captured bytes are `REAL_REGISTRATION` in `tests/test_handlers.py`.

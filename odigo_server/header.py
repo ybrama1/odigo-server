@@ -20,6 +20,16 @@ MAX_FRAGMENT = 0x14
 COMPRESSED = 0x80
 
 
+def strip_auth_block(buffer: bytes) -> bytes:
+    """Drop the block the client puts between the opcode and the rest of the
+    header once it has our key: `str8 token (base64) | 16 bytes machine id |
+    u64 counter`, 49 bytes in the one real capture (Registration). What it is
+    for is [I]; it is recognised by the type byte not being where it belongs."""
+    if len(buffer) > 3 and buffer[2] not in (PROTOCOL_VERSION, TYPE_ACK, TYPE_NACK):
+        return buffer[:2] + buffer[3 + buffer[2] + 16 + 8:]
+    return buffer
+
+
 @dataclass(frozen=True)
 class Header:
     opcode: int

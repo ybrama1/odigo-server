@@ -15,7 +15,7 @@ from typing import Callable
 from . import responses, transport
 from .decode import Message, decode_message
 from .errors import DecodeError, FramingError, OdigoError
-from .header import SIZE, Header
+from .header import SIZE, Header, strip_auth_block
 from .reader import DEFAULT_CHARSET
 
 log = logging.getLogger("odigo_server")
@@ -61,6 +61,7 @@ class Connection(socketserver.StreamRequestHandler):
     def _handle_message(self, buffer: bytes) -> None:
         log.debug("[%s] message buffer: %s", self.peer, buffer.hex(" "))
         try:
+            buffer = strip_auth_block(buffer)
             header = Header.parse(buffer[:SIZE])
             payload = self.reassembler.add(header, buffer[SIZE:])
             if payload is None:
