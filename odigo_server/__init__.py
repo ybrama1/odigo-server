@@ -26,6 +26,7 @@ from .receiver import (
     OdigoServer,
     decode_wire_message,
     read_http_request,
+    read_persistent_frame,
 )
 from .registry import decode_message
 
@@ -45,5 +46,6 @@ __all__ = [
     "decode_wire_message",
     "decode_message",
     "read_http_request",
+    "read_persistent_frame",
     "__version__",
 ]

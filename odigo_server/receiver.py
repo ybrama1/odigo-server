@@ -1,9 +1,20 @@
-"""Socket receiver: HTTP tunnel framing, decompression, reassembly,
+"""Socket receiver: transport framing, decompression, reassembly,
 dispatch.
 
-Transport, verified against the original client:
+The original client has TWO transports to its server, both TCP only
+(OdigoNet.dll imports no sendto/recvfrom; the "CUdpManager" class name is
+historical). Which one it uses depends on the user's connection
+preference (direct vs proxy/firewall). This receiver detects the
+transport per connection from the first byte, so one listener serves both:
 
-  * The client tunnels every message through an HTTP/1.0 POST on a
+  * Persistent TCP (direct connection, default port Network.OdigoPort =
+    2562): every message is framed as
+    ``'O' (0x4F) | u16 BE 1 | u16 BE length | <message buffer>``.
+    [V OdigoNet CTcpNetConnection::SendData 0x100046c0 builds the frame;
+    CTcpNetConnection::PersistentListener 0x10004a80 parses 'O' frames
+    (and 'H' 0x48 frames, meaning unknown [I])]
+  * HTTP tunnel (proxy/firewall, port Network.OdigoTcpPort = 80): the
+    client tunnels every message through an HTTP/1.0 POST on a
     persistent connection: a request line
     ``POST http://<host>:<port> HTTP/1.0`` followed by headers
     (Accept, User-Agent, Proxy-Connection, Content-type) and
@@ -25,6 +36,7 @@ per the task definition.
 
 from __future__ import annotations
 
+import logging
 import socket
 import socketserver
 import zlib
@@ -34,6 +46,12 @@ from .exceptions import FramingError, MessageDecodingError, OdigoError
 from .header import HEADER_SIZE, MessageHeader
 from .messages.base import CNwMessage
 from .registry import decode_message
+
+log = logging.getLogger("odigo_server")
+
+#: First byte of a persistent-TCP frame / of an HTTP "POST" request.
+#: [V OdigoNet 0x100046f9 stores 0x4f at frame offset 0]
+PERSISTENT_FRAME_MAGIC = 0x4F
 
 
 # ----------------------------------------------------------------------
@@ -81,6 +99,48 @@ def read_http_request(stream, max_header: int = 65536) -> tuple[dict, bytes]:
             raise EOFError("connection closed mid-body")
         body += chunk
     return headers, body
+
+
+# ----------------------------------------------------------------------
+# Persistent TCP framing
+# ----------------------------------------------------------------------
+PERSISTENT_PREFIX_SIZE = 5
+PERSISTENT_MAX_FRAME = 0x2000  # [V OdigoNet 0x10004be7: client rejects >= 0x2000]
+
+
+def read_persistent_frame(stream) -> tuple[int, int, bytes]:
+    """Read one persistent-TCP frame from a binary stream.
+
+    Layout: ``type(1) | a(u16 BE) | length(u16 BE) | body(length)``.
+    Returns (type, a, body). Client requests carry type 0x4F ('O') and
+    a == 1 [V OdigoNet CTcpNetConnection::SendData 0x100046c0]. The
+    meaning of ``a`` is not established [I: protocol version or channel].
+    """
+    prefix = _read_exact(stream, PERSISTENT_PREFIX_SIZE, allow_eof=True)
+    if prefix is None:
+        raise EOFError("connection closed")
+    ftype = prefix[0]
+    a = int.from_bytes(prefix[1:3], "big")
+    length = int.from_bytes(prefix[3:5], "big")
+    if a + length + 6 >= PERSISTENT_MAX_FRAME:
+        raise FramingError(
+            f"persistent frame too large (a={a}, length={length}); "
+            "the original client drops these too"
+        )
+    body = _read_exact(stream, length) if length else b""
+    return ftype, a, body
+
+
+def _read_exact(stream, n: int, allow_eof: bool = False) -> bytes | None:
+    data = b""
+    while len(data) < n:
+        chunk = stream.read(n - len(data))
+        if not chunk:
+            if allow_eof and not data:
+                return None
+            raise EOFError("connection closed mid-frame")
+        data += chunk
+    return data
 
 
 # ----------------------------------------------------------------------
@@ -142,9 +202,33 @@ MessageCallback = Callable[[CNwMessage, "OdigoConnection"], None]
 ErrorCallback = Callable[[Exception, "OdigoConnection"], None]
 
 
+def _describe_peer(sock: socket.socket) -> str:
+    """"ip:port" for TCP peers, "?" when the address is not a TCP one."""
+    try:
+        addr = sock.getpeername()
+    except OSError:
+        return "?"
+    if isinstance(addr, tuple) and len(addr) >= 2:
+        return f"{addr[0]}:{addr[1]}"
+    return "?"
+
+
+def hexdump(data: bytes, limit: int = 64) -> str:
+    shown = data[:limit]
+    text = " ".join(f"{b:02x}" for b in shown)
+    return text + (f" ... (+{len(data) - limit} bytes)" if len(data) > limit else "")
+
+
 class OdigoConnection:
-    """One persistent client connection. Reads POST after POST and
-    dispatches every complete message to the callback. Never replies."""
+    """One client connection. Detects the transport (persistent TCP or
+    HTTP tunnel) from the first byte, then dispatches every complete
+    message to the callback. Never replies.
+
+    Every step is logged on the ``odigo_server`` logger: INFO for
+    connect, transport and disconnect, DEBUG for raw frames, WARNING for
+    anything that could not be decoded. A client that connects but sends
+    nothing decodable is therefore visible, not silent.
+    """
 
     def __init__(
         self,
@@ -158,23 +242,68 @@ class OdigoConnection:
         self.on_error = on_error
         self.charset = charset
         self.reassembler = FragmentReassembler()
+        self.transport: str | None = None  # "persistent" | "http"
+        self.peer = _describe_peer(sock)
 
     def serve_forever(self) -> None:
+        log.info("[%s] connected", self.peer)
         stream = self.sock.makefile("rb")
         try:
-            while True:
-                try:
-                    _, body = read_http_request(stream)
-                except EOFError:
-                    break
-                self._handle_body(body)
+            first = stream.peek(1)[:1]
+            if not first:
+                log.info("[%s] closed without sending data", self.peer)
+                return
+            if first[0] == PERSISTENT_FRAME_MAGIC:
+                self.transport = "persistent"
+                self._serve_persistent(stream)
+            elif first == b"P":
+                self.transport = "http"
+                self._serve_http(stream)
+            else:
+                log.warning(
+                    "[%s] unknown transport, first bytes: %s",
+                    self.peer, hexdump(stream.peek(32)),
+                )
+                self._report(FramingError("unrecognised transport"))
+                return
+        except (EOFError, ConnectionError, OSError) as exc:
+            log.info("[%s] connection ended (%s)", self.peer, exc)
+        except OdigoError as exc:
+            log.warning("[%s] framing error: %s", self.peer, exc)
+            self._report(exc)
         finally:
             stream.close()
+            log.info("[%s] disconnected", self.peer)
+
+    def _serve_persistent(self, stream) -> None:
+        log.info("[%s] transport: persistent TCP framing", self.peer)
+        while True:
+            ftype, a, body = read_persistent_frame(stream)
+            log.debug("[%s] frame type=0x%02x a=%d len=%d: %s",
+                      self.peer, ftype, a, len(body), hexdump(body))
+            if ftype != PERSISTENT_FRAME_MAGIC:
+                log.info("[%s] non-data frame type=0x%02x ignored", self.peer, ftype)
+                continue
+            self._handle_body(body)
+
+    def _serve_http(self, stream) -> None:
+        log.info("[%s] transport: HTTP tunnel (POST)", self.peer)
+        while True:
+            _, body = read_http_request(stream)
+            log.debug("[%s] POST body len=%d: %s", self.peer, len(body), hexdump(body))
+            self._handle_body(body)
+
+    def _report(self, exc: Exception) -> None:
+        if self.on_error is not None:
+            self.on_error(exc, self)
 
     def _handle_body(self, body: bytes) -> None:
         try:
             header = MessageHeader.parse(body[:HEADER_SIZE])
             payload = body[HEADER_SIZE:]
+            log.info("[%s] message opcode=%d msg_id=%d frag=%d/%d",
+                     self.peer, header.opcode, header.msg_id,
+                     header.seq, header.total_seq)
             if header.compressed:
                 payload = zlib.decompress(payload)
             full = self.reassembler.feed(header, payload)
@@ -182,11 +311,11 @@ class OdigoConnection:
                 return  # waiting for more fragments
             msg = decode_message(header, full, self.charset)
             self.on_message(msg, self)
-        except OdigoError as exc:
+        except (OdigoError, zlib.error) as exc:
+            log.warning("[%s] could not decode message: %s (raw: %s)",
+                        self.peer, exc, hexdump(body))
             if self.on_error is not None:
                 self.on_error(exc, self)
-            else:
-                raise
 
 
 class _Handler(socketserver.BaseRequestHandler):
@@ -202,10 +331,12 @@ class _Handler(socketserver.BaseRequestHandler):
 
 
 class OdigoServer(socketserver.ThreadingTCPServer):
-    """Threaded TCP server speaking the Odigo HTTP tunnel.
+    """Threaded TCP server for the Odigo client. Accepts both client
+    transports (persistent TCP on 2562, HTTP tunnel on 80) on whatever
+    port it is bound to.
 
     Usage:
-        server = OdigoServer(("0.0.0.0", 5190), on_message=lambda m, c: print(m))
+        server = OdigoServer(("0.0.0.0", 2562), on_message=lambda m, c: print(m))
         server.serve_forever()
     """
 

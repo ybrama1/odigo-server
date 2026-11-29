@@ -82,3 +82,13 @@ themselves. Three levels:
 * integration: real sockets - plain POST, zlib-compressed POST,
   multiple POSTs on one persistent connection, fragment reassembly, and
   a full OdigoServer end-to-end login receive.
+
+## Entry points (added)
+
+* `cli.py`: `python -m odigo_server`, listens on both client ports and prints
+  decoded messages plus connection logs.
+* `clientconfig.py`: reads/patches the client's `Config\pen` so the client
+  connects to the local server; keeps a `pen.bak`.
+* `receiver.py` auto-detects persistent-TCP versus HTTP framing per
+  connection and logs through the `odigo_server` logger. Failures that used
+  to vanish in a thread now reach `on_error` and the log.

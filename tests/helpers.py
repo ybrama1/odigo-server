@@ -206,3 +206,9 @@ def registration_body() -> bytes:
         # no version tail
     )
     return auth_base() + demographics
+
+
+def persistent_frame(body: bytes, a: int = 1, ftype: int = 0x4F) -> bytes:
+    """One persistent-TCP frame as the client's SendData builds it:
+    type 'O', u16 BE 1, u16 BE length, body. [V OdigoNet 0x100046c0]"""
+    return bytes([ftype]) + a.to_bytes(2, "big") + len(body).to_bytes(2, "big") + body

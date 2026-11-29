@@ -279,3 +279,27 @@ failure, and keeps the RSA block raw. [I boundary]
 * Fragment concatenation order (seq order) is inferred. [I]
 * The two u64 auth fields (+0x78/+0x80) have no recoverable names. [I]
 * SendOffline message-blob length is taken from the preceding u16. [I]
+
+## Transport framing (added)
+
+OdigoNet is TCP only (no `sendto`/`recvfrom` imports); "CUdpManager" is a
+misnomer. Two modes, chosen by the client's connection preference
+(`CTcpNetConnection::SetNetworkParams`, OdigoNet 0x100042e0) [V]:
+
+* **Persistent TCP**, port `Network.OdigoPort` (2562). Frame sent by
+  `SendData` (0x100046c0) [V]: `0x4F | u16BE 1 | u16BE length | message`.
+  Reader `PersistentListener` (0x10004a80) uses the same layout; frame type
+  `0x48` ('H') is handled there, meaning inferred. Length limit: sum + 6
+  < 0x2000 [V].
+* **HTTP tunnel**, port `Network.OdigoTcpPort` (80), HTTP POST
+  (`SendHttpData`, 0x10004750) [V].
+
+The server detects the mode from the first byte (`0x4F` vs `P`).
+
+## Server selection (added)
+
+`CTcpNetConnection::Create` (0x10003ec0) resolves `Network.OdigoRTServer`
+(inet_addr, then gethostbyname). If that fails it uses
+`Network.OdigoRTServerIp` and stores it back [V]. Values come from
+`Config\pen`: u16 LE count, then per entry u8 keylen, base64 key, u8 vallen,
+base64 value. Path construction of `\pen` itself was not traced [I].
