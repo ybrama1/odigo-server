@@ -74,7 +74,7 @@ def _read_struct(struct_name: str, size: str, r: Reader, fields: dict, name: str
 
 
 # ---- the other direction: values -> bytes (used for server replies) ------
-_FIXED = {"u8": ">B", "u16": ">H", "u32": ">I", "u64": ">Q", "boolean": ">?"}
+_FIXED = {"u8": ">B", "u16": ">H", "u32": ">I", "u64": ">Q", "boolean": ">?", "colorref": ">I"}
 
 
 def encode_fields(spec: str, values: dict, charset: str = DEFAULT_CHARSET) -> bytes:
@@ -95,8 +95,10 @@ def _write(type_: str, value, charset: str) -> bytes:
                 + b"".join(_write(item, v, charset) for v in items))
     if type_.startswith("{"):  # a struct from STRUCTS, given as a dict
         name, _, size = type_[1:].partition("}")
-        body = encode_fields(STRUCTS[name], value or {}, charset)
-        return struct.pack(">H", len(body) + 2) + body if size == "/incl16" else body  # u16 size counts itself
+        body = encode_fields(STRUCTS[name].partition("?")[0], value or {}, charset)  # version-gated tails are left out
+        if size:  # /16: a u16 length of the body; /incl16: the length counts itself too
+            return struct.pack(">H", len(body) + (size == "/incl16") * 2) + body
+        return body
     data = value or b""  # str8 / str16 / utf / blob8 / blob16: a length, then the bytes
     if isinstance(data, str):
         data = data.encode("utf-8" if type_ == "utf" else charset)

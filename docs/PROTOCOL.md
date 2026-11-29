@@ -231,3 +231,7 @@ server_time unit (seconds) are guesses [I].
 * PluginsVerificationResponse (193) and GetNewFriendsDetailsResponse (176): u16, u16 count, records; we send count 0 [V layout, I content].
 * GetBrandAdsParamsResponse (162) [V Decode 0x10002db0]: sent all empty/zero [I].
 * Not answered (complex, never seen in a log): UserDetailsSync, PositionUpdate, CheckPresence, SynchronizeFriendList, StatisticsGraph, RealtimeGraph.
+
+## The bot (user 99999, "Odigo Bot")
+
+A normal row in the users table (made at start-up), so search, GetUser and ChatPartnersQuery find it. It is always online, nobody can log in as it, and an instant message sent to it is ACKed. A plain text message (kind 1) gets one text message back from the bot, built from the same layout the client decodes (`responses.TEXT_MESSAGE`) with an empty font and the bot's id and nickname as sender [I: the client accepts it; not tried with the real client]. The reply text comes from `bot.answer()`.

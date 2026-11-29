@@ -12,6 +12,7 @@ from .header import TYPE_ACK, Header
 from .schema import STRUCTS, encode_fields
 
 RESPONSE_OFFSET = 128
+INSTANT_OPCODE = 41
 PUSH_FRIENDS = 177  # unsolicited CheckBuddiesResponse layout [V same Encode 0x100090e0]
 
 # request opcode -> (name, fields after response_to_id)
@@ -113,6 +114,22 @@ def ack(request, msg_id: int) -> bytes:
 def relay(request, msg_id: int) -> bytes:
     """Forward a request to another client unchanged, under a new msg_id."""
     return Header.new(request.header.opcode, msg_id).pack() + request.body
+
+
+# An instant text message as the client reads it [V CNwBaseInstantMessage layout, see messages.INSTANT]
+TEXT_MESSAGE = (
+    "kind:u8 message_type:u16 f_64:u32 origin_port:u32 f_6c:u32 f_74:u64 target_user_id:u64 "
+    "f_s1:u16 from_mediator:boolean text_format:u8 text:utf partner_details:{PartnerDetails}/16 "
+    "font:{Font}/16 message_from_code:u8 message_from_text:blob16 send_to_user_id:u64 f_s2:u16 "
+    "more_brand_id:u16 private:blob16")
+
+
+def text_message(msg_id: int, sender: dict, to_user_id: int, text: str) -> bytes:
+    """A plain text message from `sender` (a PartnerDetails dict) to `to_user_id`,
+    as the server would relay a real user's [I: field values the client ignores are zero]."""
+    fields = dict(kind=1, target_user_id=to_user_id, send_to_user_id=to_user_id, text_format=1,
+                  text=text, partner_details=sender, more_brand_id=1)
+    return Header.new(INSTANT_OPCODE, msg_id).pack() + encode_fields(TEXT_MESSAGE, fields)
 
 
 def push_friends(msg_id: int, notifications: list) -> bytes:

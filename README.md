@@ -16,6 +16,7 @@ Status). No dependencies (Python 3.10+).
 | 3 | Instant messages between two clients, ACKs, offline messages | done, untested against the real client |
 | 4 | User details (GetUser, GetUserNetDetails) | done, untested against the real client |
 | 5 | Offline poll (empty), user search by nickname, chat partners list, chat mode, picture GET, Reconnect, ads/plugins/new-friends stubs | done, untested against the real client; which users ChatPartnersQuery returns is assumed |
+| 6 | Built-in bot user (`bot.py`): always online, in search/friends/ChatPartnersQuery, answers text messages | done, tested only against our own byte-level client |
 
 ## Run
 

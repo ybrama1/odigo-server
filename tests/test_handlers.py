@@ -6,7 +6,8 @@ import unittest
 from odigo_server import OdigoServer
 from odigo_server.handlers import Handlers, login_hash
 from odigo_server.store import Store
-from tests.test_decode import instant
+from odigo_server import bot
+from tests.test_decode import decode, instant
 from tests.wire import *
 
 def profile(user_id, nickname, online):
@@ -222,6 +223,24 @@ class TestServer(unittest.TestCase):
         self.assertEqual((opcode, ack), (41, u32(8) + u32(0)))
         self.assertEqual(b.read(), (41, body))
 
+    def test_bot_is_online_found_in_search_and_answers_messages(self):
+        a = Client(self)
+        a_id = a.register()
+        a.login(a_id)
+        self.assertEqual(a.call(message(22, u64(a_id) + u16(7) + u8(9) + u64(bot.BOT_ID), msg_id=4))[1][-23:],
+                         note(bot.BOT_ID, 1))
+        self.assertEqual(self.handlers.store.search(nick="Odigo")[0][0][0], bot.BOT_ID)
+        opcode, ack = a.call(message(41, instant(text="hi bot", target=bot.BOT_ID), msg_id=5))
+        self.assertEqual((opcode, ack), (41, u32(5) + u32(0)))
+        opcode, body = a.read()
+        reply = decode(41, body)  # the reply decodes like any relayed text message
+        self.assertEqual((opcode, reply.name, reply.text, reply.target_user_id, reply.partner_details["user_id"]),
+                         (41, "InstantMessage:Instant", bot.answer("hi bot"), a_id, bot.BOT_ID))
+        self.assertEqual(reply.unparsed, b"")
+
+    def test_nobody_can_log_in_as_the_bot(self):
+        self.assertFalse(self.handlers._password_ok(bot.BOT_ID, b""))
+
     def test_offline_message_is_stored_and_delivered_at_next_keepalive(self):
         a, b = Client(self), Client(self)
         a_id, b_id = a.register(), b.register()
@@ -243,21 +262,19 @@ class TestServer(unittest.TestCase):
         self.assertEqual(a.call(message(32, upd + u32(0), msg_id=30)),
                          (160, u32(30) + u32(0) + u32(0) + blob16(b"")))
 
-    def test_chat_partners_query_gets_an_empty_result(self):
-        a = Client(self)
-        a_id = a.register()
-        opcode, body = a.call(message(11, u64(a_id) + u16(0) + b"\x00" * 60, msg_id=31))
-        self.assertEqual((opcode, body), (139, u32(31) + u16(0) * 2 + u8(0) + u16(0) + u8(0)))
+    def test_chat_partners_query_lists_the_other_users_and_the_bot_with_their_online_state(self):
+        def partner(user_id, name, online):
+            record = (u64(user_id) + u16(0) + u32(0) + u16(0) * 3 + u8(0) * 3 + u16(0)
+                      + u8(len(name)) + name + u8(0) + u8(2 * online) + u8(0) + u16(0) + u8(0))
+            return u16(len(record) + 2) + record
 
-    def test_chat_partners_query_lists_the_other_users_with_their_online_state(self):
         a, b = Client(self), Client(self)
         a_id, b_id = a.register(), b.register()
         b.login(b_id)
         opcode, body = a.call(message(11, u64(a_id) + u16(0) + b"\x00" * 60, msg_id=36))
-        record = (u64(b_id) + u16(0) + u32(0) + u16(0) * 3 + u8(0) * 3 + u16(0) + u8(4) + b"Dana"
-                  + u8(0) + u8(2) + u8(0) + u16(0) + u8(0))
-        self.assertEqual((opcode, body), (139, u32(36) + u16(0) * 2 + u8(0) + u16(0) + u8(1)
-                                          + u16(len(record) + 2) + record))
+        self.assertEqual((opcode, body), (139, u32(36) + u16(0) * 2 + u8(0) + u16(0) + u8(2)
+                                          + partner(bot.BOT_ID, b"Odigo Bot", True)
+                                          + partner(b_id, b"Dana", True)))
 
     def test_reconnect_signs_the_user_in_and_is_acked(self):
         a, b = Client(self), Client(self)

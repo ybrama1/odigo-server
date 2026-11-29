@@ -41,6 +41,10 @@ class Store:
                         (FIRST_USER_ID, password, first_name, last_name))
         return cur.lastrowid
 
+    def ensure_user(self, user_id: int, first_name: str) -> None:
+        """Make sure a user with this id exists (used for the bot)."""
+        self._run("INSERT OR IGNORE INTO users VALUES (?, x'', ?, '')", (user_id, first_name))
+
     def get_user(self, user_id: int) -> tuple[str, str] | None:
         """(first_name, last_name), or None if there is no such user."""
         row = self._run("SELECT first_name, last_name FROM users WHERE user_id = ?",

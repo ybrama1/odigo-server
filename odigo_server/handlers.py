@@ -8,7 +8,7 @@ import hashlib
 import logging
 import time
 
-from . import responses
+from . import bot, responses
 from .store import Store
 
 log = logging.getLogger(__name__)
@@ -32,6 +32,7 @@ class Handlers:
     def __init__(self, store: Store, fallback=None) -> None:
         self.store, self.fallback = store, fallback
         self.key = store.server_key()
+        store.ensure_user(bot.BOT_ID, bot.BOT_NAME)
         self.online: dict[int, object] = {}  # user_id -> Connection, across all ports
 
     def __call__(self, message, conn) -> None:
@@ -84,10 +85,15 @@ class Handlers:
         self.online[user_id] = conn
         self._announce(user_id, online=True)
 
+    def _is_online(self, user_id: int) -> bool:
+        return user_id in self.online or user_id == bot.BOT_ID
+
     def _password_ok(self, user_id: int, password: bytes) -> bool:
         """The real client sends `01 10` + login_hash. Its password is the registration
         secret without the leading "R" [I: 'RtestPass' was registered, 'testPass' hashed].
         Anything else is compared with the stored secret as it is."""
+        if user_id == bot.BOT_ID:
+            return False  # nobody logs in as the bot
         if password[:2] == b"\x01\x10" and len(password) == 18:
             row = self.store.get_password(user_id)
             return row is not None and password[2:] == login_hash(
@@ -112,7 +118,7 @@ class Handlers:
     # -- friends and presence ---------------------------------------------
     def on_FriendList(self, m, conn) -> dict:
         self.store.set_friends(m.user_id, m.friend_ids)
-        users = [dict(user_id=f, status=int(f in self.online)) for f in m.friend_ids]
+        users = [dict(user_id=f, status=int(self._is_online(f))) for f in m.friend_ids]
         return dict(server_time=int(time.time()), users=users)
 
     def on_CheckBuddies(self, m, conn) -> dict:
@@ -126,7 +132,7 @@ class Handlers:
         return dict(notification=self._note(m.friend_id))
 
     def _note(self, user_id: int) -> dict:
-        return responses.notification(user_id, online=user_id in self.online)
+        return responses.notification(user_id, online=self._is_online(user_id))
 
     def _announce(self, user_id: int, online: bool) -> None:
         """Push `user_id`'s new state to every online user who has them as a friend."""
@@ -142,20 +148,30 @@ class Handlers:
         if not user:
             return dict(_empty=True)
         return dict(user_id=m.target_user_id, nickname=user[0] or str(m.target_user_id),
-                    online=m.target_user_id in self.online)
+                    online=self._is_online(m.target_user_id))
 
     def on_GetUserNetDetails(self, m, conn) -> dict:
         """How to reach a user. We send no address, so clients have to go through us [I]."""
-        return dict(online=m.user_id in self.online)
+        return dict(online=self._is_online(m.user_id))
 
     # -- messaging --------------------------------------------------------
     def on_InstantMessage(self, m, conn) -> None:
         """Every instant-message kind (text, chat request, add-friend...) is
         passed on as it came. The sender is ACKed once the recipient is reached."""
+        if m.target_user_id == bot.BOT_ID:
+            return self._bot_listens(m, conn)
         target = self.online.get(m.target_user_id)
         if target:
             target.push(lambda msg_id: responses.relay(m, msg_id))
             conn.ack(m)
+
+    def _bot_listens(self, m, conn) -> None:
+        """ACK anything sent to the bot; answer a plain text message with `bot.answer`."""
+        conn.ack(m)
+        if m.name == "InstantMessage:Instant":
+            sender = dict(user_id=bot.BOT_ID, nickname=bot.BOT_NAME)
+            conn.push(lambda msg_id: responses.text_message(
+                msg_id, sender, conn.user_id, bot.answer(m.text)))
 
     def on_SendOffline(self, m, conn) -> None:
         self.store.add_offline(m.target_user_id, m.timestamp, m.message_blob)
@@ -172,7 +188,7 @@ class Handlers:
         other user (up to 20) is returned, online users flagged (bit 1 of web_flags [I])."""
         found, _ = self.store.search()
         return dict(users=[dict(user_id=uid, nickname=first or str(uid),
-                                web_flags=2 * (uid in self.online))
+                                web_flags=2 * self._is_online(uid))
                            for uid, first, _ in found if uid != m.user_id])
 
     def on_SpecialSearch(self, m, conn) -> dict:
