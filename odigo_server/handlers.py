@@ -166,7 +166,7 @@ class Handlers:
 
     def on_SendOffline(self, m, conn) -> None:
         self.store.add_offline(m.target_user_id, m.timestamp, m.message_blob)
-        conn.ack(m)
+        conn.ack(m, as_response=True)  # else the client resends it every 10 s
 
     def on_GetOffline(self, m, conn) -> dict:
         """The stored message, or an empty one so the client stops asking [I]."""

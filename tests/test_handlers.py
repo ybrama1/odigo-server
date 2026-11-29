@@ -295,7 +295,7 @@ class TestServer(unittest.TestCase):
         a.login(a_id)
         upd = lambda uid: u64(uid) + u16(7) + u64(0)
         self.assertEqual(a.call(message(33, upd(a_id) + u64(b_id) + u32(1234) + blob16(b"hi"), msg_id=9)),
-                         (33, u32(9) + u32(0)))
+                         (161, u32(9) + u32(0)))  # response opcode 33 + 128: the client's outbox waits for it
         b.login(b_id)
         keepalive = lambda seen, id_: message(27, upd(b_id) + u32(seen) + u32(0) * 2, msg_id=id_)
         self.assertEqual(b.call(keepalive(0, 10)), (155, u32(10) + u32(1) + u32(1)))

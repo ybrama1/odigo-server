@@ -101,8 +101,8 @@ class Connection(socketserver.StreamRequestHandler):
         """Answer `request` with its response message (see responses.RESPONSES)."""
         self.push(lambda msg_id: responses.reply(request, msg_id, **fields))
 
-    def ack(self, request: Message) -> None:
-        self.push(lambda msg_id: responses.ack(request, msg_id))
+    def ack(self, request: Message, as_response: bool = False) -> None:
+        self.push(lambda msg_id: responses.ack(request, msg_id, as_response))
 
     def finish(self) -> None:
         if self.user_id is not None and self.server.on_disconnect:

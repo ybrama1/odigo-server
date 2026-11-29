@@ -203,8 +203,12 @@ bytes [V SendData 0x100046c0], so the receive side is unchanged.) HTTP tunnel:
 
 Messaging. Instant messages (41, every kind) are relayed unchanged to the
 target if online and the sender gets an ACK; SendOffline (33) stores the blob
-and is ACKed; the recipient finds it through KeepAlive and fetches it with
-GetOffline. That the client wants these ACKs, and what opcode they carry, is [I].
+and is ACKed with opcode 161 (33 + 128, the opcode the client's outbox waits for
+[V COutbox 0x10004110/0x100042e0]; with opcode 33 the client resent it every 10 s
+[V real log]). The recipient finds it through KeepAlive, which the client sends
+about 120 s after it connects [V real logs], and fetches it with GetOffline
+(one request per sequence from first to last [V OdigoEngineDll 0x1000d100-0x1000d1c0]).
+That instant-message ACKs (41) should also carry 169 is [I], not changed.
 
 * GetUserResponse (153) [V CChatPartnerDetails::Decode 0x10019070]: the profile
   record (user_id, ip, port, nickname, url, picture, age, gender, languages,

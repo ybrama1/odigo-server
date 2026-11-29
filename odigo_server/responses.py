@@ -110,9 +110,17 @@ def reply(request, msg_id: int, **fields) -> bytes:
     return _build(Header.new(opcode + RESPONSE_OFFSET, msg_id), request.header.msg_id, spec, fields)
 
 
-def ack(request, msg_id: int) -> bytes:
-    """Server ACK: header type 2, response_to_id, one u32 [V Decode 0x1002ab00]."""
-    return _build(Header.new(request.header.opcode, msg_id, TYPE_ACK), request.header.msg_id,
+def ack(request, msg_id: int, as_response: bool = False) -> bytes:
+    """Server ACK: header type 2, response_to_id, one u32 [V Decode 0x1002ab00].
+
+    The client keeps a posted message in its outbox and resends it every ~10 s until a
+    message arrives with the request's *response opcode* (request + 128) and its id as
+    response_to_id [V COutbox::AddMessage 0x10004110 subscribes to GetResponseOpcode,
+    OnNwMessageArrived 0x100042e0 removes by GetResponseToId; opcode = base + request
+    opcode, CNwMessage ctor 0x1002b330]. `as_response` uses that opcode. The log shows
+    SendOffline resent after exactly 10 s when we ACKed with the request opcode."""
+    opcode = request.header.opcode + (RESPONSE_OFFSET if as_response else 0)
+    return _build(Header.new(opcode, msg_id, TYPE_ACK), request.header.msg_id,
                   "extra:u32", {})
 
 
