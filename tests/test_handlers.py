@@ -249,6 +249,33 @@ class TestServer(unittest.TestCase):
         opcode, body = a.call(message(11, u64(a_id) + u16(0) + b"\x00" * 60, msg_id=31))
         self.assertEqual((opcode, body), (139, u32(31) + u16(0) * 2 + u8(0) + u16(0) + u8(0)))
 
+    def test_chat_partners_query_lists_the_other_users_with_their_online_state(self):
+        a, b = Client(self), Client(self)
+        a_id, b_id = a.register(), b.register()
+        b.login(b_id)
+        opcode, body = a.call(message(11, u64(a_id) + u16(0) + b"\x00" * 60, msg_id=36))
+        record = (u64(b_id) + u16(0) + u32(0) + u16(0) * 3 + u8(0) * 3 + u16(0) + u8(4) + b"Dana"
+                  + u8(0) + u8(2) + u8(0) + u16(0) + u8(0))
+        self.assertEqual((opcode, body), (139, u32(36) + u16(0) * 2 + u8(0) + u16(0) + u8(1)
+                                          + u16(len(record) + 2) + record))
+
+    def test_reconnect_signs_the_user_in_and_is_acked(self):
+        a, b = Client(self), Client(self)
+        a_id, b_id = a.register(b"RtestPass"), b.register()
+        hashed = b"\x01\x10" + login_hash(b"testPass", self.handlers.key.public_blob())
+        opcode, body = a.call(message(37, auth(a_id, hashed) + flag(0) + u16(0) + u16(0) + flag(0), msg_id=37))
+        self.assertEqual((opcode, body), (165, u32(37) + u32(0)))
+        self.assertIn(a_id, self.handlers.online)
+
+    def test_small_answers_for_ads_plugins_and_new_friends(self):
+        a = Client(self)
+        a_id = a.register()
+        upd = u64(a_id) + u16(7) + u64(0)
+        self.assertEqual(a.call(message(65, upd + u16(0) + u16(0), msg_id=38)), (193, u32(38) + u16(0) * 2))
+        self.assertEqual(a.call(message(48, u64(a_id) + u16(7) + u16(0) + u8(0) + u16(0), msg_id=39)),
+                         (176, u32(39) + u16(0) * 2))
+        self.assertEqual(a.call(message(34, upd + u16(0), msg_id=40))[0], 162)
+
     def test_special_search_finds_users_by_nickname_prefix(self):
         a = Client(self)
         a_id = a.register()  # named "Dana"

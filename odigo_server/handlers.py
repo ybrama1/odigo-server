@@ -61,10 +61,28 @@ class Handlers:
     def on_Login(self, m, conn) -> dict:
         if not self._password_ok(m.user_id, m.password):
             return dict(status=STATUS_REFUSED)
-        conn.user_id = m.user_id
-        self.online[m.user_id] = conn
-        self._announce(m.user_id, online=True)
+        self._sign_in(m.user_id, conn)
         return dict(status=STATUS_OK, server_time=int(time.time()), registration_id=m.user_id)
+
+    def on_Reconnect(self, m, conn) -> dict | None:
+        """The client opens a new connection and signs in with Reconnect instead of Login."""
+        if self._password_ok(m.user_id, m.password):
+            self._sign_in(m.user_id, conn)
+            return dict(extra=0)
+
+    def on_PluginsVerification(self, m, conn) -> dict:
+        return {}
+
+    def on_GetNewFriendsDetails(self, m, conn) -> dict:
+        return {}
+
+    def on_GetBrandAdsParams(self, m, conn) -> dict:
+        return {}
+
+    def _sign_in(self, user_id: int, conn) -> None:
+        conn.user_id = user_id
+        self.online[user_id] = conn
+        self._announce(user_id, online=True)
 
     def _password_ok(self, user_id: int, password: bytes) -> bool:
         """The real client sends `01 10` + login_hash. Its password is the registration
@@ -150,8 +168,12 @@ class Handlers:
 
     # -- search and status ------------------------------------------------
     def on_ChatPartnersQuery(self, m, conn) -> dict:
-        """Chat-partner search: always an empty result for now (record layout not built)."""
-        return {}
+        """Chat-partner search. What the query fields filter on is unknown [I], so every
+        other user (up to 20) is returned, online users flagged (bit 1 of web_flags [I])."""
+        found, _ = self.store.search()
+        return dict(users=[dict(user_id=uid, nickname=first or str(uid),
+                                web_flags=2 * (uid in self.online))
+                           for uid, first, _ in found if uid != m.user_id])
 
     def on_SpecialSearch(self, m, conn) -> dict:
         """Search users by first name (str_70), last name (str_74), nickname (str_78) [V getters]."""

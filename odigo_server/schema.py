@@ -80,7 +80,7 @@ _FIXED = {"u8": ">B", "u16": ">H", "u32": ">I", "u64": ">Q", "boolean": ">?"}
 def encode_fields(spec: str, values: dict, charset: str = DEFAULT_CHARSET) -> bytes:
     """Write `values` in the order of `spec`. A missing value is zero / empty.
     Only what replies need: fixed-size types, length-prefixed strings,
-    lists and inline structs."""
+    lists and inline structs ({Name}/incl16: a struct led by its own total size)."""
     return b"".join(_write(token.partition(":")[2], values.get(token.partition(":")[0]), charset)
                     for token in spec.split())
 
@@ -94,7 +94,9 @@ def _write(type_: str, value, charset: str) -> bytes:
         return (struct.pack(">B" if count_type else ">H", len(items))
                 + b"".join(_write(item, v, charset) for v in items))
     if type_.startswith("{"):  # a struct from STRUCTS, given as a dict
-        return encode_fields(STRUCTS[type_[1:-1]], value or {}, charset)
+        name, _, size = type_[1:].partition("}")
+        body = encode_fields(STRUCTS[name], value or {}, charset)
+        return struct.pack(">H", len(body) + 2) + body if size == "/incl16" else body  # u16 size counts itself
     data = value or b""  # str8 / str16 / utf / blob8 / blob16: a length, then the bytes
     if isinstance(data, str):
         data = data.encode("utf-8" if type_ == "utf" else charset)

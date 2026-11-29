@@ -15,7 +15,7 @@ Status). No dependencies (Python 3.10+).
 | 2 | Presence and friend list (add/remove, online state, pushes) | done, untested against the real client |
 | 3 | Instant messages between two clients, ACKs, offline messages | done, untested against the real client |
 | 4 | User details (GetUser, GetUserNetDetails) | done, untested against the real client |
-| 5 | Offline poll (empty), user search by nickname, chat mode, picture GET | done, untested against the real client; ChatPartnersQuery answers empty |
+| 5 | Offline poll (empty), user search by nickname, chat partners list, chat mode, picture GET, Reconnect, ads/plugins/new-friends stubs | done, untested against the real client; which users ChatPartnersQuery returns is assumed |
 
 ## Run
 

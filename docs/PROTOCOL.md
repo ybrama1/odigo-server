@@ -207,8 +207,7 @@ GetOffline. That the client wants these ACKs, and what opcode they carry, is [I]
   its user_id [I], with no address.
 * ChatPartnersQueryResponse (139) [V Decode 0x10004d40]: u16, u16, encryption u8
   (0 = none), u16, then (only if encryption is 0) u8 count and that many
-  CChatPartnerDetails records [V DecodeCPDM 0x10019890, layout not built].
-  We send count 0 [I that empty is what the client wants].
+  Partner records (layout in Stage 5b below).
 * SpecialSearchResponse (163) [V Decode 0x10010f30, CSearchDetails::Decode
   0x10021bd0]: has_more bool, encryption u8 (0), u16 count, then per user:
   u16, user_id u64, hide_id bool, nickname, first name, last name, email (u16-length
@@ -224,3 +223,11 @@ ACK from the server [V Decode 0x1002ab00]: response_to_id u32, then one u32.
 Not yet implemented: the other responses; their layouts get checked against
 the response class Encode before use. Login failure code 2 and the
 server_time unit (seconds) are guesses [I].
+
+## Stage 5b responses
+
+* Partner record in ChatPartnersQueryResponse [V CChatPartnerDetails::DecodeCPDM 0x10019890]: u16 size (counts itself), user_id u64, pict_ind u16, ip u32, port u16, brand_id u16, odigo_version u16, match_score u8, mood u8, intentions u8, note (u16 length + bytes), nickname (u8 length + bytes), gender u8, web_flags u8 (bit 1 = on the web), user_status u8, tcp_p2p_port u16, devices u8. Which users the server returns is [I].
+* ReconnectResponse (165): plain ack, response_to_id u32 + u32 0 [V].
+* PluginsVerificationResponse (193) and GetNewFriendsDetailsResponse (176): u16, u16 count, records; we send count 0 [V layout, I content].
+* GetBrandAdsParamsResponse (162) [V Decode 0x10002db0]: sent all empty/zero [I].
+* Not answered (complex, never seen in a log): UserDetailsSync, PositionUpdate, CheckPresence, SynchronizeFriendList, StatisticsGraph, RealtimeGraph.

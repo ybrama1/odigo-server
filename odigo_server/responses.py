@@ -46,9 +46,20 @@ RESPONSES: dict[int, tuple[str, str]] = {
          "ip:u32 port:u16 online:boolean behind_firewall:boolean using_tcp:boolean flag:boolean "
          "user_status:u8 tcp_p2p_port:u16 odigo_version:u16 published_devices:u8"),
     # [V Decode 0x10004d40] counts of hidden users, an encryption byte (0 = none, the
-    # only value we send), a u16, then a u8 count and that many profile records (omitted: empty result)
+    # only value we send), a u16, then a u8 count and that many Partner records
     11: ("ChatPartnersQueryResponse",
-         "invisible_in_page:u16 invisible_in_site:u16 encryption:u8 reserved:u16 count:u8"),
+         "invisible_in_page:u16 invisible_in_site:u16 encryption:u8 reserved:u16 "
+         "users:[{Partner}/incl16]8"),
+    # [V plain CNwAckMessage decoder 0x1002ab00 handles opcode 165]
+    37: ("ReconnectResponse", "extra:u32"),
+    # [V Decode 0x10002db0] ad parameters; all zero / empty means "no ads" [I]
+    34: ("GetBrandAdsParamsResponse",
+         "url:str16 flag:boolean text:str16 number:u32 b1:u8 b2:u8 b3:u8 s1:u16 s2:u16 b4:u8 "
+         "flag2:boolean flag3:boolean text2:str16 text3:str16 text4:str16"),
+    # [V Decode 0x10014410] u16, u16, then plugin records (we send none)
+    65: ("PluginsVerificationResponse", "reserved:u16 count:u16"),
+    # [V Decode 0x1000c120] u16, u16, then user records (we send none)
+    48: ("GetNewFriendsDetailsResponse", "reserved:u16 count:u16"),
     # [V Decode 0x10010f30, CSearchDetails::Decode 0x10021bd0] more-records flag, encryption
     # byte (0 = records readable), u16 count, records
     35: ("SpecialSearchResponse", "has_more:boolean encryption:u8 users:[{SearchResult}]"),
@@ -65,6 +76,11 @@ STRUCTS.update({
     "Notification": "length:u8 user_id:u64 connection_status:u8 ip:u32 udp_port:u16 "
                     "tcp_port:u16 client_version:u16 connection_details:u8 user_status:u8 "
                     "published_devices:u8",
+    # One chat partner [V CChatPartnerDetails::DecodeCPDM 0x10019890; field meanings from the
+    # getters at those offsets]. The record is led by its own size (see schema `incl16`).
+    "Partner": "user_id:u64 pict_ind:u16 ip:u32 port:u16 brand_id:u16 odigo_version:u16 "
+               "match_score:u8 mood:u8 intentions:u8 note:utf nickname:str8 gender:u8 "
+               "web_flags:u8 user_status:u8 tcp_p2p_port:u16 devices:u8",
     "SearchResult": "reserved:u16 user_id:u64 hide_id:boolean nickname:str16 first_name:str16 "
                     "last_name:str16 email:str16 age_range:u8 gender:u8 geo:u64",
     "FriendState": "user_id:u64 status:u8 ip:u32 port:u16 flag1:boolean flag2:boolean",
