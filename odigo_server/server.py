@@ -85,6 +85,9 @@ class Connection(socketserver.StreamRequestHandler):
         self.next_msg_id += 1
         self.send(responses.reply(request, self.next_msg_id, **fields))
 
+    def ack(self, request: Message) -> None:
+        self.push(lambda msg_id: responses.ack(request, msg_id))
+
     def push(self, make: Callable[[int], bytes]) -> None:
         """Send an unsolicited message; `make` builds it from a fresh msg_id."""
         self.next_msg_id += 1

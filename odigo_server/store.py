@@ -13,6 +13,8 @@ class Store:
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, "
             "password BLOB NOT NULL, first_name TEXT, last_name TEXT)")
+        self._db.execute("CREATE TABLE IF NOT EXISTS offline (user_id INTEGER, seq INTEGER, "
+                         "sent_at INTEGER, blob BLOB, PRIMARY KEY (user_id, seq))")
         self._db.execute("CREATE TABLE IF NOT EXISTS friends (user_id INTEGER, friend_id INTEGER, "
                          "PRIMARY KEY (user_id, friend_id))")
 
@@ -50,3 +52,22 @@ class Store:
     def watchers(self, user_id: int) -> list[int]:
         """Users who have `user_id` on their friend list."""
         return [r[0] for r in self._run("SELECT user_id FROM friends WHERE friend_id = ?", (user_id,))]
+
+    # -- offline messages: numbered 1, 2, ... per recipient --------------------
+    def add_offline(self, user_id: int, sent_at: int, blob: bytes) -> int:
+        with self._lock, self._db:
+            seq = self._db.execute("SELECT COALESCE(MAX(seq), 0) + 1 FROM offline WHERE user_id = ?",
+                                   (user_id,)).fetchone()[0]
+            self._db.execute("INSERT INTO offline VALUES (?, ?, ?, ?)", (user_id, seq, sent_at, blob))
+        return seq
+
+    def offline_range(self, user_id: int, delivered_upto: int) -> tuple[int, int]:
+        """Forget messages up to `delivered_upto`; return (first, last) still stored, or (0, 0)."""
+        self._run("DELETE FROM offline WHERE user_id = ? AND seq <= ?", (user_id, delivered_upto))
+        row = self._run("SELECT MIN(seq), MAX(seq) FROM offline WHERE user_id = ?", (user_id,)).fetchone()
+        return (row[0] or 0, row[1] or 0)
+
+    def get_offline(self, user_id: int, seq: int) -> tuple[int, bytes] | None:
+        row = self._run("SELECT sent_at, blob FROM offline WHERE user_id = ? AND seq = ?",
+                        (user_id, seq)).fetchone()
+        return tuple(row) if row else None

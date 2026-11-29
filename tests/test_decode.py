@@ -121,12 +121,12 @@ PARTNER = (u64(555) + u16(1) + str8("Yesh") + u64(0) + u8(0) + u8(0) + u8(1) + u
 FONT = str8("Arial") + u8(10) + flag(False) + flag(True) + u32(255) + u32(0xFFFFFF) + u16(0) + u32(0)
 
 
-def instant(kind=1, text_format=1, text="hello", tail=True, private=b""):
-    body = (u8(kind) + u16(0) + u32(0) + u32(5190) + u32(0) + u64(0) + u64(777) + u16(0)
+def instant(kind=1, text_format=1, text="hello", tail=True, private=b"", target=777):
+    body = (u8(kind) + u16(0) + u32(0) + u32(5190) + u32(0) + u64(0) + u64(target) + u16(0)
             + flag(False) + u8(text_format) + (utf(text) if text_format else str16(text))
             + blob16(PARTNER))
     if tail:
-        body += (blob16(FONT) + u8(0) + blob16(b"") + u64(777) + u16(0)
+        body += (blob16(FONT) + u8(0) + blob16(b"") + u64(target) + u16(0)
                  + u16(1) + blob16(private))
     return body
 

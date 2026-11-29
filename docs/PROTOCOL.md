@@ -157,6 +157,17 @@ bytes [V SendData 0x100046c0], so the receive side is unchanged.) HTTP tunnel:
 * CrudFriendResponse (173) [V Encode 0x1000a4b0]: u16, one notification.
 * CrudFriend actions [V constants]: create 0, delete 1, update 2.
 
+* GetOfflineResponse (160) [V Decode 0x100080a0]: u32 sequence, u32 sending
+  time, u16 length + message bytes, optional u8 (forwarded device, not sent).
+* KeepAlive request fields [V getters]: f_70 offline-message sequence, f_74 ads
+  sequence, f_78 buddies sequence. The reply's first/last offline sequence
+  tell the client which stored messages to fetch with GetOffline (32).
+
+Messaging. Instant messages (41, every kind) are relayed unchanged to the
+target if online and the sender gets an ACK; SendOffline (33) stores the blob
+and is ACKed; the recipient finds it through KeepAlive and fetches it with
+GetOffline. That the client wants these ACKs, and what opcode they carry, is [I].
+
 ACK from the server [V Decode 0x1002ab00]: response_to_id u32, then one u32.
 Not yet implemented: the other responses; their layouts get checked against
 the response class Encode before use. Login failure code 2 and the

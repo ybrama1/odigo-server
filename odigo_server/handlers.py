@@ -21,7 +21,7 @@ class Handlers:
     def __call__(self, message, conn) -> None:
         if self.fallback:
             self.fallback(message, conn)
-        method = getattr(self, "on_" + message.name, None)
+        method = getattr(self, "on_" + message.name.partition(":")[0], None)
         if method:
             fields = method(message, conn)
             if fields is not None:
@@ -52,7 +52,9 @@ class Handlers:
             self._announce(user_id, online=False)
 
     def on_KeepAlive(self, m, conn) -> dict:
-        return {}
+        # f_70 is the last offline message the client has; older ones can go
+        first, last = self.store.offline_range(m.user_id, m.f_70)
+        return dict(first_offline=first, last_offline=last)
 
     # -- friends and presence ---------------------------------------------
     def on_FriendList(self, m, conn) -> dict:
@@ -80,3 +82,21 @@ class Handlers:
             if watcher in self.online:
                 self.online[watcher].push(
                     lambda msg_id: responses.push_friends(msg_id, [note]))
+
+    # -- messaging --------------------------------------------------------
+    def on_InstantMessage(self, m, conn) -> None:
+        """Every instant-message kind (text, chat request, add-friend...) is
+        passed on as it came. The sender is ACKed once the recipient is reached."""
+        target = self.online.get(m.target_user_id)
+        if target:
+            target.push(lambda msg_id: responses.relay(m, msg_id))
+            conn.ack(m)
+
+    def on_SendOffline(self, m, conn) -> None:
+        self.store.add_offline(m.target_user_id, m.timestamp, m.message_blob)
+        conn.ack(m)
+
+    def on_GetOffline(self, m, conn) -> dict | None:
+        stored = self.store.get_offline(m.user_id, m.f_70)
+        if stored:
+            return dict(offline_sequence=m.f_70, sending_time=stored[0], message=stored[1])

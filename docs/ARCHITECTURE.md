@@ -50,6 +50,13 @@ connection ends, `_announce` pushes a notification to every online user who
 has them as a friend. Connections lock their writes because other
 connections push to them.
 
+**Messages are relayed, not rebuilt.** `Message.body` keeps the decompressed
+bytes, so an instant message goes to the recipient exactly as the sender
+encoded it (the sender already put its own details in). Offline messages are
+stored as the opaque blob the client built and handed back the same way,
+numbered 1, 2, ... per recipient; a KeepAlive that reports sequence N lets the
+server drop everything up to N.
+
 **Storage is one SQLite file.** `store.py` keeps users (id, password,
 names) and friend pairs. Standard library only, readable with any SQLite tool.
 

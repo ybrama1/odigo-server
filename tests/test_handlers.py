@@ -6,6 +6,7 @@ import unittest
 from odigo_server import OdigoServer
 from odigo_server.handlers import Handlers
 from odigo_server.store import Store
+from tests.test_decode import instant
 from tests.wire import *
 
 DEMOGRAPHICS = (str8("Dana") + str8("Levi") + u8(30) + u8(0) + u8(0) + u8(0) + u8(2) + u64(0)
@@ -52,12 +53,16 @@ class Client:
         self.test.assertEqual((magic, extra), (0x4F, 0))
         answer = self.stream.read(length)
         opcode, type_, _, seq, total = struct.unpack(">HBIHH", answer[:11])
-        self.test.assertEqual((type_, seq, total), (0x43, 1, 1))
+        self.test.assertIn(type_, (0x43, 2))  # 2 = ACK
+        self.test.assertEqual((seq, total), (1, 1))
         return opcode, answer[11:]
 
     def call(self, buffer):
         self.sock.sendall(persistent_frame(buffer))
         return self.read()
+
+    def send(self, buffer):
+        self.sock.sendall(persistent_frame(buffer))
 
     def register(self, password=b"pw"):
         _, body = self.call(registration(password))
@@ -129,3 +134,26 @@ class TestServer(unittest.TestCase):
         self.assertEqual((opcode, body), (173, u32(6) + u16(0) + note(b_id, 1)))
         b.close()  # A now has B as a friend, so A is told
         self.assertEqual(a.read()[1][-23:], note(b_id, 0))
+
+    def test_instant_message_is_relayed_and_acked(self):
+        a, b = Client(self), Client(self)
+        a_id, b_id = a.register(), b.register()
+        a.login(a_id), b.login(b_id)
+        body = instant(text="shalom", target=b_id)
+        opcode, ack = a.call(message(41, body, msg_id=8))
+        self.assertEqual((opcode, ack), (41, u32(8) + u32(0)))
+        self.assertEqual(b.read(), (41, body))
+
+    def test_offline_message_is_stored_and_delivered_at_next_keepalive(self):
+        a, b = Client(self), Client(self)
+        a_id, b_id = a.register(), b.register()
+        a.login(a_id)
+        upd = lambda uid: u64(uid) + u16(7) + u64(0)
+        self.assertEqual(a.call(message(33, upd(a_id) + u64(b_id) + u32(1234) + blob16(b"hi"), msg_id=9)),
+                         (33, u32(9) + u32(0)))
+        b.login(b_id)
+        keepalive = lambda seen, id_: message(27, upd(b_id) + u32(seen) + u32(0) * 2, msg_id=id_)
+        self.assertEqual(b.call(keepalive(0, 10)), (155, u32(10) + u32(1) + u32(1)))
+        self.assertEqual(b.call(message(32, upd(b_id) + u32(1), msg_id=11)),
+                         (160, u32(11) + u32(1) + u32(1234) + blob16(b"hi")))
+        self.assertEqual(b.call(keepalive(1, 12)), (155, u32(12) + u32(0) * 2))

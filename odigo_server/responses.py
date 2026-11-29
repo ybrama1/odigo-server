@@ -9,6 +9,8 @@ of `reply()` is sent as zero / empty.
 
 import struct
 
+from .header import TYPE_ACK
+
 from .reader import DEFAULT_CHARSET
 
 STATUS_OK = 1  # success code of the login and registration responses [V]
@@ -30,6 +32,8 @@ RESPONSES: dict[int, tuple[str, str]] = {
     # Friend presence. A notification is one user's state; `length` is the record
     # size without itself (22) so the client can skip unknown extensions.
     # [V CNwFriendNotifications Encode 0x10014a60 / Decode 0x10014b80]
+    # [V Decode 0x100080a0] one stored offline message; `message` is the blob the sender gave us
+    32: ("GetOfflineResponse", "offline_sequence:u32 sending_time:u32 message:blob16"),
     22: ("CheckBuddiesResponse", "reserved:u16 sequence:u8 notifications:[{Notification}]"),
     29: ("FriendsNotification", "server_time:u32 users:[{FriendState}]8"),  # [V 0x1000afc0]
     45: ("CrudFriendResponse", "reserved:u16 notification:{Notification}"),  # [V 0x1000a4b0]
@@ -60,9 +64,9 @@ def _encode(type_: str, value, charset: str) -> bytes:
                 + b"".join(_encode(item, v, charset) for v in items))
     if type_.startswith("{"):  # a struct from STRUCTS, given as a dict
         return encode_fields(STRUCTS[type_[1:-1]], value or {}, charset)
-    data = value or b""  # str16 / blob8: a length, then the bytes
+    data = value or b""  # str16 / blob16 / blob8: a length, then the bytes
     data = data.encode(charset) if isinstance(data, str) else data
-    return struct.pack(">H" if type_ == "str16" else ">B", len(data)) + data
+    return struct.pack(">H" if type_.endswith("16") else ">B", len(data)) + data
 
 
 def notification(user_id: int, online: bool = False) -> dict:
@@ -80,6 +84,18 @@ def reply(request, msg_id: int = 1, **fields) -> bytes:
     opcode = request.header.opcode
     return _message(opcode + RESPONSE_OFFSET, msg_id, request.header.msg_id,
                     RESPONSES[opcode][1], fields)
+
+
+def ack(request, msg_id: int) -> bytes:
+    """Server ACK: header type 2, response_to_id, one u32 [V Decode 0x1002ab00]."""
+    head = struct.pack(">HBIHH", request.header.opcode, TYPE_ACK, msg_id, 1, 1)
+    return head + struct.pack(">II", request.header.msg_id, 0)
+
+
+def relay(request, msg_id: int) -> bytes:
+    """Forward a request to another client unchanged, under a new msg_id."""
+    head = struct.pack(">HBIHH", request.header.opcode, 0x43, msg_id, 1, 1)
+    return head + request.body
 
 
 def push_friends(msg_id: int, notifications: list) -> bytes:
