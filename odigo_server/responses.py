@@ -12,7 +12,7 @@ import struct
 from .header import SIZE
 from .reader import DEFAULT_CHARSET
 
-STATUS_OK = 1
+STATUS_OK = 1  # success code of the login and registration responses [V]
 RESPONSE_OFFSET = 128
 
 # request opcode -> (name, fields after response_to_id)
@@ -24,8 +24,10 @@ RESPONSES: dict[int, tuple[str, str]] = {
         "med_ip:u32 med_alt_ip:u32 update_required:boolean update_forced:boolean "
         "latest_version:u16 download_url:str16 im_mask:u8 is_representative:boolean "
         "rep_description:blob8 registration_id:u64 irc_ip:u32 irc_port:u16"),
-    # [V OdigoMsg 0x1000f540] which id is which is [I]; the wire is two u64 and a u8.
-    7: ("RegistrationResponse", "user_id:u64 registration_id:u64 status:u8"),
+    # [V Decode 0x1000f540, Encode 0x1000f3e0, getters GetRegID/GetUserID]
+    7: ("RegistrationResponse", "registration_id:u64 user_id:u64 status:u8"),
+    # [V Decode 0x100036b0] the offline-message sequence range waiting for the user [I]
+    27: ("KeepAliveResponse", "first_offline:u32 last_offline:u32"),
 }
 
 _FIXED = {"u8": ">B", "u16": ">H", "u32": ">I", "u64": ">Q", "boolean": ">?"}
@@ -66,11 +68,3 @@ def http_reply(buffer: bytes) -> bytes:
     """Wrap for the HTTP tunnel: the client wants "200 OK", a Content-length,
     and the body after a blank line [V GetHttpReply 0x10005280]."""
     return b"HTTP/1.0 200 OK\r\nContent-length: %d\r\n\r\n" % len(buffer) + buffer
-
-
-def minimal_reply(request, msg_id: int = 1) -> bytes | None:
-    """The smallest success answer, or None if we have no layout for it."""
-    if request.header.opcode not in RESPONSES:
-        return None
-    return reply(request, msg_id, status=STATUS_OK, **(
-        {"user_id": 1, "registration_id": 1} if request.name == "Registration" else {}))

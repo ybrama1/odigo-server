@@ -24,5 +24,6 @@
    Odigo's connection settings (direct vs HTTP proxy).
    Which mode is the default was not established from the binary.
 
-Since the server never replies, the client will retry/time out after its
-first request. Without `--reply` the server never answers (receive-only); with it, Login and Registration get a minimal success reply.
+The server answers only the requests that `handlers.py` implements; any
+other request is logged and left unanswered, so the client may retry or
+time out on it. Send the log (`-v`) to see which one.

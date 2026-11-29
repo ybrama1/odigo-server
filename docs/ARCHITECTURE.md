@@ -5,7 +5,9 @@ into an object you can read. The code is split along that path, one file per
 step, and the protocol itself is data.
 
 ```
-socket -> server.py     accept, detect transport, log, call you back
+socket -> server.py     accept, detect transport, log, call the handlers
+       -> handlers.py   one on_<Message> method each; store.py keeps users
+          responses.py  reply layouts, encoder, framing back to the client
        -> transport.py  frames / HTTP POST -> message buffer; fragments; zlib
        -> header.py     the 11-byte header
        -> decode.py     header + body -> Message
@@ -33,8 +35,17 @@ The peer's version is unknown while decoding, so fields after a `?` are read
 only while bytes remain. Anything a block does not consume is kept
 (`unparsed`), never dropped.
 
-**Only what the client sends.** The server receives; it has no encoders and
-no response classes. Types that are never sent by the client are not here.
+**Responses are data too.** `responses.py` lists each response layout as a
+field string and has one small encoder. Layouts are checked against the
+client's Decode and Encode functions, not guessed.
+
+**Handlers are methods named after messages.** `Handlers.on_Login` etc.
+return the fields of the reply; `Connection.reply` adds the header and the
+transport framing. A request with no method is only logged, so unfinished
+features fail visibly instead of answering wrongly.
+
+**Storage is one SQLite file.** `store.py` keeps users (id, password,
+names). Standard library only, readable with any SQLite tool.
 
 **One listener, two transports.** The client picks persistent TCP or an
 HTTP tunnel by user preference, so `Connection` looks at the first byte

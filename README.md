@@ -2,8 +2,18 @@
 
 A Python server for the Odigo 3.0 (2001) client protocol,
 reverse-engineered from the client binaries. It accepts the client's
-connection, decodes every request and hands you a `Message`. It never
-replies. No dependencies (Python 3.10+).
+connection, decodes requests, and answers them from a SQLite user store.
+It is built up in stages toward a server a real client can use (see
+Status). No dependencies (Python 3.10+).
+
+## Status
+
+| Stage | What | State |
+|---|---|---|
+| 1 | Register, log in, keep-alive, user storage | done, untested against the real client |
+| 2 | Presence and friend list | planned |
+| 3 | Chat between two clients, offline messages | planned |
+| 4 | User details and search | planned |
 
 ## Run
 
@@ -11,14 +21,18 @@ replies. No dependencies (Python 3.10+).
 python -m odigo_server              # ports 2562 (persistent TCP) and 80 (HTTP tunnel)
 python -m odigo_server --port 2562  # one port, no admin rights needed
 python -m odigo_server -v           # also log raw bytes
+python -m odigo_server --db my.db   # user database file (default odigo.db)
 ```
 
 As a library:
 
 ```python
 from odigo_server import OdigoServer
+from odigo_server.handlers import Handlers
+from odigo_server.store import Store
 
-server = OdigoServer(("0.0.0.0", 2562), lambda message, conn: print(message.name, message.fields))
+handlers = Handlers(Store("odigo.db"))   # or any function (message, conn) -> None
+server = OdigoServer(("0.0.0.0", 2562), handlers)
 server.serve_forever()
 ```
 
@@ -43,7 +57,10 @@ file. Nothing printed? See [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 ```
 odigo_server/
-  server.py      accept clients, detect transport, call you back
+  server.py      accept clients, detect transport, call the handlers
+  handlers.py    what the server does with each request (one method each)
+  store.py       SQLite users
+  responses.py   server -> client layouts, encoder, framing
   transport.py   persistent-TCP and HTTP framing, fragments, zlib
   header.py      11-byte header
   decode.py      header + body -> Message

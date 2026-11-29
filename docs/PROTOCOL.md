@@ -136,12 +136,16 @@ fields below. Verified from the client's Decode functions.
   latest_version u16, download_url (u16 length + bytes), im_mask u8,
   is_representative, rep_description (u8 length + bytes), registration_id u64,
   irc_ip u32, irc_port u16.
-* RegistrationResponse (135) [V 0x1000f540]: u64, u64, u8 status. Which u64 is
-  the user id and which the registration id is [I].
+* RegistrationResponse (135) [V Decode 0x1000f540, Encode 0x1000f3e0, getters]:
+  registration_id u64, user_id u64, status u8 (1 = ok).
+* KeepAliveResponse (155) [V 0x100036b0]: first_offline u32, last_offline u32.
 
 Framing. Persistent TCP: `4F | u16 extra | u16 length | extra bytes | message`;
 the client discards the extra bytes [V PersistentListener 0x10004a80], so we
 send 0. (The client's own frames carry the constant 1 there with no extra
 bytes [V SendData 0x100046c0], so the receive side is unchanged.) HTTP tunnel:
 `HTTP/1.0 200 OK`, a `Content-length`, a blank line, the message [V 0x10005280].
-Not yet implemented: ACK, KeepAlive and the other responses (layouts not all verified).
+ACK from the server [V Decode 0x1002ab00]: response_to_id u32, then one u32.
+Not yet implemented: the other responses; their layouts get checked against
+the response class Encode before use. Login failure code 2 and the
+server_time unit (seconds) are guesses [I].

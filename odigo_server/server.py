@@ -1,7 +1,8 @@
 """Threaded TCP server: accept the client, pull out messages, call you back.
 
-It receives; replies are sent only when your callback calls
-`conn.send(...)` (see responses.py). Everything it does is logged on the "odigo_server" logger (INFO: connect, transport, each
+It decodes requests and hands them to your callback (see handlers.py),
+which answers with `conn.reply(...)`. Everything is logged on the
+"odigo_server" logger (INFO: connect, transport, each
 message; WARNING: anything undecodable; DEBUG: raw bytes), so a client that
 connects but sends nothing usable is visible.
 """
@@ -29,6 +30,7 @@ class Connection(socketserver.StreamRequestHandler):
         self.transport: str | None = None
         self.reassembler = transport.Reassembler()
         self.next_msg_id = 0
+        self.user_id: int | None = None  # set by Login
 
     def handle(self) -> None:
         log.info("[%s] connected", self.peer)
@@ -74,6 +76,11 @@ class Connection(socketserver.StreamRequestHandler):
         self.wfile.write(wrap(buffer))
         self.wfile.flush()
         log.info("[%s] sent %d bytes", self.peer, len(buffer))
+
+    def reply(self, request: Message, **fields) -> None:
+        """Answer `request` with its response message (see responses.RESPONSES)."""
+        self.next_msg_id += 1
+        self.send(responses.reply(request, self.next_msg_id, **fields))
 
     def _fail(self, exc: OdigoError, what: str) -> None:
         log.warning("[%s] %s: %s", self.peer, what, exc)
