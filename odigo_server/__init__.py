@@ -1,4 +1,4 @@
-"""Receive-only server for the Odigo 3.0 client protocol. See README.md."""
+"""Python server for the Odigo 3.0 client protocol: decodes requests, can reply. See README.md."""
 
 from .decode import Message, decode_message
 from .errors import DecodeError, FramingError, OdigoError

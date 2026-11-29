@@ -1,6 +1,6 @@
 # odigo_server
 
-A receive-only Python server for the Odigo 3.0 (2001) client protocol,
+A Python server for the Odigo 3.0 (2001) client protocol,
 reverse-engineered from the client binaries. It accepts the client's
 connection, decodes every request and hands you a `Message`. It never
 replies. No dependencies (Python 3.10+).

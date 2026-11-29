@@ -25,4 +25,4 @@
    Which mode is the default was not established from the binary.
 
 Since the server never replies, the client will retry/time out after its
-first request. That is expected: this package is receive-only.
+first request. Without `--reply` the server never answers (receive-only); with it, Login and Registration get a minimal success reply.

@@ -1,7 +1,7 @@
 """Threaded TCP server: accept the client, pull out messages, call you back.
 
-It only receives; it never writes to the socket. Everything it does is
-logged on the "odigo_server" logger (INFO: connect, transport, each
+It receives; replies are sent only when your callback calls
+`conn.send(...)` (see responses.py). Everything it does is logged on the "odigo_server" logger (INFO: connect, transport, each
 message; WARNING: anything undecodable; DEBUG: raw bytes), so a client that
 connects but sends nothing usable is visible.
 """
@@ -10,7 +10,7 @@ import logging
 import socketserver
 from typing import Callable
 
-from . import transport
+from . import responses, transport
 from .decode import Message, decode_message
 from .errors import DecodeError, FramingError, OdigoError
 from .header import SIZE, Header
@@ -28,6 +28,7 @@ class Connection(socketserver.StreamRequestHandler):
         self.peer = "%s:%s" % self.client_address[:2]
         self.transport: str | None = None
         self.reassembler = transport.Reassembler()
+        self.next_msg_id = 0
 
     def handle(self) -> None:
         log.info("[%s] connected", self.peer)
@@ -66,6 +67,13 @@ class Connection(socketserver.StreamRequestHandler):
             return self._fail(exc, "undecodable message")
         log.info("[%s] %s (opcode %d)", self.peer, message.name, header.opcode)
         self.server.on_message(message, self)
+
+    def send(self, buffer: bytes) -> None:
+        """Send one message buffer back, framed for the transport the client used."""
+        wrap = responses.http_reply if self.transport == "HTTP tunnel" else responses.persistent_frame
+        self.wfile.write(wrap(buffer))
+        self.wfile.flush()
+        log.info("[%s] sent %d bytes", self.peer, len(buffer))
 
     def _fail(self, exc: OdigoError, what: str) -> None:
         log.warning("[%s] %s: %s", self.peer, what, exc)

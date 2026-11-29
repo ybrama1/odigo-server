@@ -124,3 +124,24 @@ request opcode + 128 (OdigoEngineDll 0x1001177f); ACK/NACK use opcodes 1 and
 * Registration (7): the RSA tail has no length prefix, so it is kept raw
   right after the fixed demographics prefix. The demographics version tails
   are decoded for opcode 15 only.
+
+## Server -> client responses (`responses.py`)
+
+A response to request opcode N has opcode N + 128, header type 0x43, seq
+and total_seq 1, then `response_to_id u32` (the request's msg_id) and the
+fields below. Verified from the client's Decode functions.
+
+* LoginResponse (133) [V OdigoMsg 0x10012870]: status u8 (1 = ok), server_time
+  u64, six u32 server IPs (zero = ignored), update_required, update_forced,
+  latest_version u16, download_url (u16 length + bytes), im_mask u8,
+  is_representative, rep_description (u8 length + bytes), registration_id u64,
+  irc_ip u32, irc_port u16.
+* RegistrationResponse (135) [V 0x1000f540]: u64, u64, u8 status. Which u64 is
+  the user id and which the registration id is [I].
+
+Framing. Persistent TCP: `4F | u16 extra | u16 length | extra bytes | message`;
+the client discards the extra bytes [V PersistentListener 0x10004a80], so we
+send 0. (The client's own frames carry the constant 1 there with no extra
+bytes [V SendData 0x100046c0], so the receive side is unchanged.) HTTP tunnel:
+`HTTP/1.0 200 OK`, a `Content-length`, a blank line, the message [V 0x10005280].
+Not yet implemented: ACK, KeepAlive and the other responses (layouts not all verified).
