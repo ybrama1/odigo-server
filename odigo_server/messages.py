@@ -64,7 +64,7 @@ STRUCTS["Demographics"] = (  # the full layout, with the client-version tails
 MESSAGES: dict[int, tuple[str, str]] = {
     5:  ("Login", AUTH + " odigo_version:u16 update_num:u32 chat_mode:u8 user_mode:u8 "
          "intention:u8 language:u16 f_60:u16 platform:u8 const_true:boolean "
-         "const_false:boolean behind_firewall:u8 user_status:u16 "
+         "const_false:boolean behind_firewall:u8 tcp_p2p_port:u16 "
          "using_non_persistent_tcp:boolean"),                                         # 0x10011cc0
     6:  ("Logout", UPDATE),
     # The RSA tail (OdigoSec) has no length prefix, so it is kept raw after

@@ -4,6 +4,7 @@
 `on_<Name>` method is passed to `fallback` (e.g. a printer) and not answered.
 """
 
+import hmac
 import logging
 import time
 
@@ -37,14 +38,14 @@ class Handlers:
         return dict(challenge_type=m.f_b1, key=self.key.public_blob())
 
     def on_Registration(self, m, conn) -> dict:
-        password = m.password
-        try:  # the client sends `01 80 | block` encrypted with our key; the secret's meaning is [I]
-            password = self.key.decrypt(password[2:])
-            log.debug("registration secret: %r", password)
+        secret = m.password
+        try:  # the client sends `01 80 | block` encrypted with our key
+            secret = self.key.decrypt(secret[2:])
         except ValueError:
             log.debug("registration password is not encrypted with our key")
-        user_id = self.store.add_user(password, m.demographics["first_name"],
-                                      m.demographics["last_name"])
+        # Only what the client will later send at login is kept, never the secret itself.
+        user_id = self.store.add_user(self._login_hash(secret.removeprefix(b"R")),
+                                      m.demographics["first_name"], m.demographics["last_name"])
         return dict(status=STATUS_OK, registration_id=user_id, user_id=user_id)
 
     def on_Login(self, m, conn) -> dict:
@@ -76,17 +77,19 @@ class Handlers:
     def _is_online(self, user_id: int) -> bool:
         return user_id in self.online or user_id == bot.BOT_ID
 
+    def _login_hash(self, password: bytes) -> bytes:
+        return login_hash(password, self.key.public_blob())
+
     def _password_ok(self, user_id: int, password: bytes) -> bool:
-        """The real client sends `01 10` + login_hash. Its password is the registration
-        secret without the leading "R" [I: 'RtestPass' was registered, 'testPass' hashed].
-        Anything else is compared with the stored secret as it is."""
-        if user_id == bot.BOT_ID:
-            return False  # nobody logs in as the bot
-        if password[:2] == b"\x01\x10" and len(password) == 18:
-            row = self.store.get_password(user_id)
-            return row is not None and password[2:] == login_hash(
-                row.removeprefix(b"R"), self.key.public_blob())
-        return self.store.check_password(user_id, password)
+        """The real client sends `01 10` + the login hash. Its password is the registration
+        secret without the leading "R" (the hash of a real account matched this). Any other
+        value is taken as the plain password, so simple test clients work too."""
+        stored = self.store.get_password(user_id)
+        if stored is None or user_id == bot.BOT_ID:  # nobody logs in as the bot
+            return False
+        sent = password[2:] if password[:2] == b"\x01\x10" and len(password) == 18 \
+            else self._login_hash(password)
+        return hmac.compare_digest(sent, stored)
 
     def on_Logout(self, m, conn) -> None:
         self.disconnect(conn)
@@ -158,8 +161,8 @@ class Handlers:
         conn.ack(m)
         if m.name == "InstantMessage:Instant":
             sender = dict(user_id=bot.BOT_ID, nickname=bot.BOT_NAME)
-            conn.push(lambda msg_id: responses.text_message(
-                msg_id, sender, conn.user_id, bot.answer(m.text)))
+            asker = conn.user_id or m.partner_details["user_id"]  # [I] the sender's own details
+            conn.push(lambda msg_id: responses.text_message(msg_id, sender, asker, bot.answer(m.text)))
 
     def on_SendOffline(self, m, conn) -> None:
         self.store.add_offline(m.target_user_id, m.timestamp, m.message_blob)

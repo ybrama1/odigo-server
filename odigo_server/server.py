@@ -76,14 +76,20 @@ class Connection(socketserver.StreamRequestHandler):
         except DecodeError as exc:
             return self._fail(exc, "undecodable message")
         log.info("[%s] %s (opcode %d)", self.peer, message.name, header.opcode)
-        self.server.on_message(message, self)
+        try:
+            self.server.on_message(message, self)
+        except Exception:  # a bug in one handler must not drop the client
+            log.exception("[%s] handler for %s failed", self.peer, message.name)
 
     def send(self, buffer: bytes) -> None:
         """Send one message buffer back, framed for the transport the client used."""
         wrap = transport.http_reply if self.transport == "HTTP tunnel" else transport.persistent_frame
-        with self.write_lock:
-            self.wfile.write(wrap(buffer))
-            self.wfile.flush()
+        try:
+            with self.write_lock:
+                self.wfile.write(wrap(buffer))
+                self.wfile.flush()
+        except OSError as exc:  # the peer is gone; its own thread will notice and clean up
+            return log.info("[%s] not sent, connection lost (%s)", self.peer, exc)
         log.info("[%s] sent %d bytes", self.peer, len(buffer))
 
     def push(self, make: Callable[[int], bytes]) -> None:

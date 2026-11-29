@@ -25,6 +25,16 @@ ones a real log has confirmed). Wire layouts are mostly `[V]`; what the
 server should *decide* (who ChatPartnersQuery returns, what the client does
 with a refusal) is `[I]`.
 
+## Known limits
+
+* Requests carry a user id the server believes; it does not check that it
+  belongs to the connection (the real client may use a new connection per
+  request over the HTTP tunnel, so a strict check could break it). Fine on a
+  private network, not on the internet.
+* Nothing is encrypted after the key exchange, as in the original protocol.
+* Not answered: UserDetailsSync, PositionUpdate, CheckPresence,
+  SynchronizeFriendList and the graph queries (layouts not decoded).
+
 ## The bot
 
 User 99999, "Odigo Bot", is made at start-up. It is always online, found by

@@ -1,5 +1,7 @@
+import os
 import socket
 import struct
+import tempfile
 import threading
 import unittest
 
@@ -35,13 +37,31 @@ def login(user_id, password, msg_id=2):
 
 
 class TestStore(unittest.TestCase):
-    def test_users_get_increasing_ids_and_passwords_are_checked(self):
+    def test_users_get_increasing_ids_and_their_password_is_kept(self):
         store = Store()
         a, b = store.add_user(b"x"), store.add_user(b"y", "Dana")
         self.assertEqual((a, b), (100000, 100001))
-        self.assertTrue(store.check_password(a, b"x"))
-        self.assertFalse(store.check_password(a, b"y"))
-        self.assertFalse(store.check_password(999, b"x"))
+        self.assertEqual((store.get_password(a), store.get_password(999)), (b"x", None))
+
+    @unittest.skipUnless(os.name == "posix", "file modes are a POSIX thing")
+    def test_database_file_is_private(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Store(os.path.join(folder, "odigo.db"))
+            self.assertEqual(os.stat(os.path.join(folder, "odigo.db")).st_mode & 0o077, 0)
+
+
+class TestSessions(unittest.TestCase):
+    def test_closing_an_old_connection_keeps_the_user_online_on_the_new_one(self):
+        """The real client logs in on one connection and reconnects on another."""
+        class Conn:
+            user_id = None
+            push = lambda self, make: None
+        handlers, old, new = Handlers(Store()), Conn(), Conn()
+        handlers._sign_in(5, old), handlers._sign_in(5, new)
+        handlers.disconnect(old)
+        self.assertIs(handlers.online[5], new)
+        handlers.disconnect(new)
+        self.assertNotIn(5, handlers.online)
 
 
 # Captured from the real client (opcode 36, msg_id 0x6b41), see docs/TROUBLESHOOTING.md
@@ -159,13 +179,15 @@ class TestServer(unittest.TestCase):
         self.assertEqual((response_to, user_id, status), (0x6B46, 100000, 1))
         self.assertEqual(self.handlers.store.get_user(100000), ("testName", ""))
 
-    def test_registration_stores_the_secret_encrypted_with_our_key(self):
+    def test_registration_stores_the_login_hash_not_the_secret(self):
         key = self.handlers.key.public_blob()
         client = Client(self)
         secret = b"Rhunter2"
         _, body = client.call(message(7, auth(0, b"\x01\x80" + encrypt_like_the_client(key, secret))
                                       + DEMOGRAPHICS + b"x", msg_id=1))
-        self.assertTrue(self.handlers.store.check_password(100000, secret))
+        stored = self.handlers.store.get_password(100000)
+        self.assertEqual(stored, login_hash(b"hunter2", key))
+        self.assertNotIn(b"hunter2", stored)
 
     def test_wrong_password_is_refused(self):
         c = Client(self)
@@ -241,6 +263,19 @@ class TestServer(unittest.TestCase):
 
     def test_nobody_can_log_in_as_the_bot(self):
         self.assertFalse(self.handlers._password_ok(bot.BOT_ID, b""))
+
+    def test_the_bot_answers_a_connection_that_has_not_logged_in(self):
+        a = Client(self)
+        opcode, _ = a.call(message(41, instant(text="hi", target=bot.BOT_ID), msg_id=5))
+        opcode, body = a.read()
+        self.assertEqual(decode(41, body).target_user_id, 555)  # the sender id inside the message
+
+    def test_a_failing_handler_does_not_drop_the_connection(self):
+        a = Client(self)
+        a_id = a.register()
+        self.handlers.on_KeepAlive = lambda m, conn: 1 / 0
+        a.send(message(27, u64(a_id) + u16(7) + u64(0) + u32(0) * 3, msg_id=60))
+        self.assertEqual(a.call(message(31, u64(a_id) + u16(7) + u64(0), msg_id=61))[0], 159)
 
     def test_offline_message_is_stored_and_delivered_at_next_keepalive(self):
         a, b = Client(self), Client(self)

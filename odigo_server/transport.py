@@ -23,6 +23,8 @@ from .header import Header
 
 FRAME_MAGIC = 0x4F  # 'O'
 MAX_FRAME = 0x2000  # the client itself drops frames at or above this [V 0x10004be7]
+MAX_HTTP_BODY = 0x10000  # our own limit, so a bad Content-length cannot make us allocate gigabytes
+MAX_MESSAGE = 0x100000   # likewise for a decompressed message
 
 
 def read_exact(stream, n: int) -> bytes:
@@ -78,7 +80,7 @@ def read_http_post(stream) -> bytes:
         name, _, value = line.decode("latin-1").partition(":")
         if name.strip().lower() == "content-length":
             length = int(value) if value.strip().isdigit() else None
-    if length is None:
+    if length is None or length > MAX_HTTP_BODY:
         raise FramingError("POST without a valid Content-length")
     return read_exact(stream, length)
 
@@ -105,6 +107,10 @@ def decompress(header: Header, payload: bytes) -> bytes:
     if not header.compressed:
         return payload
     try:
-        return zlib.decompress(payload)
+        inflater = zlib.decompressobj()
+        data = inflater.decompress(payload, MAX_MESSAGE)
     except zlib.error as exc:
         raise DecodeError(f"bad zlib payload: {exc}") from exc
+    if inflater.unconsumed_tail:
+        raise DecodeError("decompressed message is too large")
+    return data

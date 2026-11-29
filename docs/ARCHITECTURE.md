@@ -73,8 +73,17 @@ special case in those paths. Only two things know it exists: `_is_online`
 (always true) and `_bot_listens` (ACK, then a text reply from `bot.answer`).
 Swapping in an AI means changing that one function.
 
-**Storage is one SQLite file.** `store.py` keeps users (id, password,
-names) and friend pairs. Standard library only, readable with any SQLite tool.
+**Storage is one SQLite file.** `store.py` keeps users (id, login hash,
+names), friend pairs, offline messages and the server key. Standard library
+only, readable with any SQLite tool. The file is created private (0600 on
+POSIX) because it holds the server's private key. The registration secret is
+stored only as the hash the client will send at login: a stolen database does
+not reveal the password, but the hash alone still logs in (that is how the
+client's protocol works, so it is not a fix for that).
+
+**Hostile input is bounded.** Frames, HTTP bodies and decompressed messages
+have size limits, a handler that raises is logged and the client stays
+connected, and a write to a closed socket is not an error.
 
 **One listener, two transports.** The client picks persistent TCP or an
 HTTP tunnel by user preference, so `Connection` looks at the first byte

@@ -142,8 +142,8 @@ request opcode + 128 (OdigoEngineDll 0x1001177f); ACK/NACK use opcodes 1 and
   removes it. Its purpose is [I]; which messages carry it is unknown (seen
   on Registration only). Registration's `password` field is then
   `01 80 | 128-byte RSA block` (the block holds `'R' + secret`); the server
-  decrypts it and stores the secret. How Login presents the same secret is
-  not known yet (challenge type 1 path, engine 0x1003acb0 [I]).
+  decrypts it. At login the client sends a hash of the secret (see "Login
+  password" below), so the server stores that hash and never the secret.
 * Registration (7): the RSA tail has no length prefix, so it is kept raw
   right after the fixed demographics prefix. The demographics version tails
   are decoded for opcode 15 only.
@@ -154,7 +154,9 @@ A response to request opcode N has opcode N + 128, header type 0x43, seq
 and total_seq 1, then `response_to_id u32` (the request's msg_id) and the
 fields below. Verified from the client's Decode functions.
 
-* LoginResponse (133) [V OdigoMsg 0x10012870]: status u8 (1 = ok), server_time
+* LoginResponse (133) [V OdigoMsg 0x10012870]: status u8 (1 = ok; the decoder keeps the
+  byte as ReplyStatus and sets "login successful" only when it is 1; what the UI shows
+  for other values is [I]; 2 opens the "already logged in" dialog [V Odigo.exe 0x4329d5]), server_time
   u64, six u32 server IPs (zero = ignored), update_required, update_forced,
   latest_version u16, download_url (u16 length + bytes), im_mask u8,
   is_representative, rep_description (u8 length + bytes), registration_id u64,
@@ -163,7 +165,10 @@ fields below. Verified from the client's Decode functions.
   sends `01 10` + MD5(P + xor52(password + ~key[:4])) where P is the 19-byte prefix
   built from the format "%c%c%c%c%c%c%cr v%c%c%c%c%c%c%c%c", key[:4] the first 4
   bytes of the key blob from AuthResponse (`04 00 00 00` for ours), and xor52 XORs
-  each byte with 0x52. The password is the registration secret minus its leading "R" [I].
+  each byte with 0x52. The password is the registration secret minus its leading "R"
+  (the hash of a real account matched with exactly that). The u16 that follows `behind_firewall`
+  in Login is the client's TCP P2P port (33384, then 34331 in two sessions; Reconnect sent the
+  same number as tcp_p2p_port), not a user status: SetUserStatus takes a u8, SetTCPP2PPort a u16.
 * RegistrationResponse (135) [V Decode 0x1000f540, Encode 0x1000f3e0, getters]:
   registration_id u64, user_id u64, status u8 (1 = ok).
 * KeepAliveResponse (155) [V 0x100036b0]: first_offline u32, last_offline u32.

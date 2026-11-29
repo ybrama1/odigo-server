@@ -3,9 +3,10 @@ import socket
 import threading
 import time
 import unittest
+import zlib
 
-from odigo_server import FramingError, Header, OdigoServer
-from odigo_server.transport import Reassembler, read_http_post, read_persistent_frame
+from odigo_server import Connection, DecodeError, FramingError, Header, OdigoServer
+from odigo_server.transport import MAX_MESSAGE, Reassembler, decompress, read_http_post, read_persistent_frame
 from tests.wire import *
 
 KEEPALIVE = UPDATE + u32(11) + u32(22) + u32(33)
@@ -32,6 +33,25 @@ class TestFraming(unittest.TestCase):
     def test_http_post_needs_content_length(self):
         with self.assertRaises(FramingError):
             read_http_post(io.BytesIO(b"POST / HTTP/1.0\r\nHost: x\r\n\r\n"))
+
+
+class TestLimits(unittest.TestCase):
+    def test_huge_http_content_length_is_refused(self):
+        with self.assertRaises(FramingError):
+            read_http_post(io.BytesIO(b"POST / HTTP/1.0\r\nContent-length: 99999999999\r\n\r\n"))
+
+    def test_zlib_bomb_is_refused(self):
+        bomb = zlib.compress(bytes(2 * MAX_MESSAGE))
+        with self.assertRaises(DecodeError):
+            decompress(Header.parse(header(27, compressed=True)), bomb)
+
+    def test_sending_to_a_closed_connection_is_not_an_error(self):
+        class Gone:
+            def write(self, data):
+                raise BrokenPipeError
+        conn = object.__new__(Connection)
+        conn.peer, conn.transport, conn.write_lock, conn.wfile = "x", "persistent TCP", threading.Lock(), Gone()
+        conn.send(b"data")
 
 
 class TestReassembler(unittest.TestCase):

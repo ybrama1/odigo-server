@@ -15,7 +15,7 @@ DEFAULT_PORTS = (2562, 80)
 def show(message, conn) -> None:
     print(f"[{conn.peer}] {message.name}")
     for key, value in message.fields.items():
-        print(f"    {key} = {value!r}")
+        print(f"    {key} = {'<hidden>' if key == 'password' else repr(value)}")
     if message.unparsed:
         print(f"    unparsed = {message.unparsed!r}")
 
