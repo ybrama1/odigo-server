@@ -50,6 +50,11 @@ class Connection(socketserver.StreamRequestHandler):
             self.transport, read = "persistent TCP", transport.read_persistent_frame
         elif first == b"P":
             self.transport, read = "HTTP tunnel", transport.read_http_post
+        elif first == b"G":  # the client fetches pictures by HTTP GET (/odigo/image...); we have none
+            self.transport = "HTTP GET"
+            log.info("[%s] %s", self.peer, self.rfile.readline(65536).decode("latin-1").strip())
+            self.wfile.write(transport.NOT_FOUND)
+            raise EOFError("answered 404")
         elif first:
             raise FramingError(f"unknown transport, first bytes {self.rfile.peek(16)[:16].hex(' ')}")
         else:

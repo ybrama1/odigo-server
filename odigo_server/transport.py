@@ -61,6 +61,9 @@ def http_reply(buffer: bytes) -> bytes:
     return b"HTTP/1.0 200 OK\r\nContent-length: %d\r\n\r\n" % len(buffer) + buffer
 
 
+NOT_FOUND = b"HTTP/1.0 404 Not Found\r\nContent-length: 0\r\n\r\n"  # answer to the client's picture GETs [I]
+
+
 def read_http_post(stream) -> bytes:
     """One HTTP POST -> its body. Raises EOFError at end of stream."""
     if not stream.readline(65536):

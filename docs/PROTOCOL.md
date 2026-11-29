@@ -200,7 +200,20 @@ GetOffline. That the client wants these ACKs, and what opcode they carry, is [I]
   online, behind_firewall, using_tcp, a flag, status u8, tcp_p2p_port u16,
   version u16, devices u8. The request has no target field, so we answer for
   its user_id [I], with no address.
-* Not done: ChatPartnersQuery (11, search): its response layout is not verified.
+* ChatPartnersQueryResponse (139) [V Decode 0x10004d40]: u16, u16, encryption u8
+  (0 = none), u16, then (only if encryption is 0) u8 count and that many
+  CChatPartnerDetails records [V DecodeCPDM 0x10019890, layout not built].
+  We send count 0 [I that empty is what the client wants].
+* SpecialSearchResponse (163) [V Decode 0x10010f30, CSearchDetails::Decode
+  0x10021bd0]: has_more bool, encryption u8 (0), u16 count, then per user:
+  u16, user_id u64, hide_id bool, nickname, first name, last name, email (u16-length
+  strings), age_range u8, gender u8, geo u64. The request's strings are first
+  name, last name, nickname, email in that order [V getters 0x70/0x74/0x78/0x7c];
+  the client's "search by name" sends the nickname. We treat the nickname as the
+  registration first name [I].
+* ChatModeUpdate (12) has no response class in the client [V]: no answer.
+* GetOffline with nothing stored: we send an empty message [I].
+* Picture requests arrive as plain HTTP GET (`/odigo/image...`) on port 80; we answer 404 [I].
 
 ACK from the server [V Decode 0x1002ab00]: response_to_id u32, then one u32.
 Not yet implemented: the other responses; their layouts get checked against

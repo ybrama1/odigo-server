@@ -128,7 +128,23 @@ class Handlers:
         self.store.add_offline(m.target_user_id, m.timestamp, m.message_blob)
         conn.ack(m)
 
-    def on_GetOffline(self, m, conn) -> dict | None:
-        stored = self.store.get_offline(m.user_id, m.f_70)
-        if stored:
-            return dict(offline_sequence=m.f_70, sending_time=stored[0], message=stored[1])
+    def on_GetOffline(self, m, conn) -> dict:
+        """The stored message, or an empty one so the client stops asking [I]."""
+        sending_time, blob = self.store.get_offline(m.user_id, m.f_70) or (0, b"")
+        return dict(offline_sequence=m.f_70, sending_time=sending_time, message=blob)
+
+    # -- search and status ------------------------------------------------
+    def on_ChatPartnersQuery(self, m, conn) -> dict:
+        """Chat-partner search: always an empty result for now (record layout not built)."""
+        return {}
+
+    def on_SpecialSearch(self, m, conn) -> dict:
+        """Search users by first name (str_70), last name (str_74), nickname (str_78) [V getters]."""
+        found, more = self.store.search(m.str_70, m.str_74, m.str_78, exact=m.f_84,
+                                        start=m.start_from_record)
+        users = [dict(user_id=uid, nickname=first or str(uid), first_name=first, last_name=last)
+                 for uid, first, last in found]
+        return dict(has_more=more, users=users)
+
+    def on_ChatModeUpdate(self, m, conn) -> None:
+        """Mood/status change. The client has no response class for it [V], so no answer."""

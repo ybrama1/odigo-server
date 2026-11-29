@@ -30,9 +30,6 @@ RESPONSES: dict[int, tuple[str, str]] = {
     7: ("RegistrationResponse", "registration_id:u64 user_id:u64 status:u8"),
     # [V Decode 0x100036b0] the offline-message sequence range waiting for the user [I]
     27: ("KeepAliveResponse", "first_offline:u32 last_offline:u32"),
-    # Friend presence. A notification is one user's state; `length` is the record
-    # size without itself (22) so the client can skip unknown extensions.
-    # [V CNwFriendNotifications Encode 0x10014a60 / Decode 0x10014b80]
     # [V Decode 0x100080a0] one stored offline message; `message` is the blob the sender gave us
     32: ("GetOfflineResponse", "offline_sequence:u32 sending_time:u32 message:blob16"),
     # [V CChatPartnerDetails::Decode 0x10019070] one user's profile. An empty body
@@ -48,6 +45,14 @@ RESPONSES: dict[int, tuple[str, str]] = {
     31: ("GetUserNetDetailsResponse",
          "ip:u32 port:u16 online:boolean behind_firewall:boolean using_tcp:boolean flag:boolean "
          "user_status:u8 tcp_p2p_port:u16 odigo_version:u16 published_devices:u8"),
+    # [V Decode 0x10004d40] counts of hidden users, an encryption byte (0 = none, the
+    # only value we send), a u16, then a u8 count and that many profile records (omitted: empty result)
+    11: ("ChatPartnersQueryResponse",
+         "invisible_in_page:u16 invisible_in_site:u16 encryption:u8 reserved:u16 count:u8"),
+    # [V Decode 0x10010f30, CSearchDetails::Decode 0x10021bd0] more-records flag, encryption
+    # byte (0 = records readable), u16 count, records
+    35: ("SpecialSearchResponse", "has_more:boolean encryption:u8 users:[{SearchResult}]"),
+    # Friend presence (Notification struct below)
     22: ("CheckBuddiesResponse", "reserved:u16 sequence:u8 notifications:[{Notification}]"),
     29: ("FriendsNotification", "server_time:u32 users:[{FriendState}]8"),  # [V 0x1000afc0]
     45: ("CrudFriendResponse", "reserved:u16 notification:{Notification}"),  # [V 0x1000a4b0]
@@ -60,6 +65,8 @@ STRUCTS.update({
     "Notification": "length:u8 user_id:u64 connection_status:u8 ip:u32 udp_port:u16 "
                     "tcp_port:u16 client_version:u16 connection_details:u8 user_status:u8 "
                     "published_devices:u8",
+    "SearchResult": "reserved:u16 user_id:u64 hide_id:boolean nickname:str16 first_name:str16 "
+                    "last_name:str16 email:str16 age_range:u8 gender:u8 geo:u64",
     "FriendState": "user_id:u64 status:u8 ip:u32 port:u16 flag1:boolean flag2:boolean",
 })
 

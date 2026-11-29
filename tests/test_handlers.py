@@ -103,6 +103,19 @@ def note(user_id, online):
     return u8(22) + u64(user_id) + u8(online) + u32(0) + u16(0) * 3 + u8(0) * 3
 
 
+class TestSearch(unittest.TestCase):
+    def test_terms_are_case_insensitive_prefixes_unless_exact(self):
+        store = Store()
+        for first, last in (("Dana", "Levi"), ("Danny", "Bar"), ("Noa", "Levi")):
+            store.add_user(b"x", first, last)
+        names = lambda **kw: [r[1] for r in store.search(**kw)[0]]
+        self.assertEqual(names(nick="dan"), ["Dana", "Danny"])
+        self.assertEqual(names(nick="dan", exact=True), [])
+        self.assertEqual(names(first="Dana", last="levi"), ["Dana"])
+        page, more = store.search(limit=2)
+        self.assertEqual((len(page), more), (2, True))
+
+
 class TestServer(unittest.TestCase):
     """Real sockets against the real handlers."""
 
@@ -214,6 +227,45 @@ class TestServer(unittest.TestCase):
         self.assertEqual(b.call(message(32, upd(b_id) + u32(1), msg_id=11)),
                          (160, u32(11) + u32(1) + u32(1234) + blob16(b"hi")))
         self.assertEqual(b.call(keepalive(1, 12)), (155, u32(12) + u32(0) * 2))
+
+    def test_get_offline_with_nothing_stored_gets_an_empty_message(self):
+        a = Client(self)
+        a_id = a.register()
+        upd = u64(a_id) + u16(7) + u64(0)
+        self.assertEqual(a.call(message(32, upd + u32(0), msg_id=30)),
+                         (160, u32(30) + u32(0) + u32(0) + blob16(b"")))
+
+    def test_chat_partners_query_gets_an_empty_result(self):
+        a = Client(self)
+        a_id = a.register()
+        opcode, body = a.call(message(11, u64(a_id) + u16(0) + b"\x00" * 60, msg_id=31))
+        self.assertEqual((opcode, body), (139, u32(31) + u16(0) * 2 + u8(0) + u16(0) + u8(0)))
+
+    def test_special_search_finds_users_by_nickname_prefix(self):
+        a = Client(self)
+        a_id = a.register()  # named "Dana"
+        a.register(), self.handlers.store.add_user(b"x", "Noa", "Bar")
+        search = lambda nick, id_: message(
+            35, u64(a_id) + u16(7) + u64(0) + str16("") + str16("") + str16(nick) + str16("")
+            + u16(0) + flag(0), msg_id=id_)
+        opcode, body = a.call(search("dan", 32))
+        record = lambda uid, first, last: (u16(0) + u64(uid) + flag(0) + str16(first) + str16(first)
+                                           + str16(last) + str16("") + u8(0) * 2 + u64(0))
+        self.assertEqual((opcode, body), (163, u32(32) + flag(0) + u8(0) + u16(2)
+                         + record(100000, "Dana", "Levi") + record(100001, "Dana", "Levi")))
+        self.assertEqual(a.call(search("zzz", 33))[1], u32(33) + flag(0) + u8(0) + u16(0))
+
+    def test_chat_mode_update_is_not_answered(self):
+        a = Client(self)
+        a_id = a.register()
+        a.send(message(12, u64(a_id) + u16(7) + u64(0) + u8(0) + u8(1) + u8(1) + u64(a_id) + u8(1), msg_id=34))
+        self.assertEqual(a.call(message(31, u64(a_id) + u16(7), msg_id=35))[1][:4], u32(35))
+
+    def test_picture_request_by_http_get_gets_a_404(self):
+        sock = socket.create_connection(self.server.server_address, timeout=5)
+        self.addCleanup(sock.close)
+        sock.sendall(b"GET /odigo/image/1.gif HTTP/1.0\r\n\r\n")
+        self.assertTrue(sock.makefile("rb").readline().startswith(b"HTTP/1.0 404"))
 
     def test_get_user(self):
         a, b = Client(self), Client(self)

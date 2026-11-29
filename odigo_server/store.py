@@ -47,6 +47,17 @@ class Store:
                         (user_id,)).fetchone()
         return tuple(row) if row else None
 
+    def search(self, first="", last="", nick="", exact=False, start=0, limit=20):
+        """Users matching every non-empty term (case-insensitive; prefix unless `exact`).
+        The nickname is the first name [I]. Returns (page of (id, first, last), has_more)."""
+        sql, args = "SELECT user_id, first_name, last_name FROM users WHERE 1", []
+        for column, term in (("first_name", first), ("last_name", last), ("first_name", nick)):
+            if term:
+                sql += f" AND lower(substr({column}, 1, ?)) = lower(?)"
+                args += [len(term) if not exact else 10**6, term]
+        rows = self._run(sql + " ORDER BY user_id LIMIT ? OFFSET ?", (*args, limit + 1, start)).fetchall()
+        return [tuple(r) for r in rows[:limit]], len(rows) > limit
+
     def check_password(self, user_id: int, password: bytes) -> bool:
         row = self._run("SELECT password FROM users WHERE user_id = ?", (user_id,)).fetchone()
         return row is not None and row[0] == password
