@@ -123,7 +123,7 @@ def relay(request, msg_id: int) -> bytes:
 
 # An instant text message as the client reads it [V CNwBaseInstantMessage layout, see messages.INSTANT]
 TEXT_MESSAGE = (
-    "kind:u8 message_type:u16 f_64:u32 origin_port:u32 f_6c:u32 f_74:u64 target_user_id:u64 "
+    "kind:u8 encryption_kind:u16 origin_ip:u32 origin_port:u32 origin_message_id:u32 origin_user_id:u64 target_user_id:u64 "
     "f_s1:u16 from_mediator:boolean text_format:u8 text:utf partner_details:{PartnerDetails}/16 "
     "font:{Font}/16 message_from_code:u8 message_from_text:blob16 send_to_user_id:u64 f_s2:u16 "
     "more_brand_id:u16 private:blob16")

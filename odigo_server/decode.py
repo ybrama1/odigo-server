@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 
 from . import header as hdr
+from .errors import DecodeError
 from .header import Header
 from .messages import ACK, INSTANT, INSTANT_KINDS, MESSAGES, NACK
 from .reader import DEFAULT_CHARSET, Reader
@@ -46,7 +47,12 @@ def decode_message(header: Header, body: bytes, charset: str = DEFAULT_CHARSET) 
 
     r = Reader(body, charset)
     fields: dict = {}
-    decode_fields(spec, r, fields)
+    try:
+        decode_fields(spec, r, fields)
+    except DecodeError as e:
+        if spec is not INSTANT or "text" not in fields:  # the head is enough to route and ACK
+            raise
+        fields["undecoded_tail"] = str(e)
     if spec is INSTANT:
         name += ":" + INSTANT_KINDS.get(fields["kind"], ("Unknown",))[0]
     return Message(header, name, fields, r.rest(), body)

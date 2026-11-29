@@ -161,7 +161,7 @@ class Handlers:
         conn.ack(m)
         if m.name == "InstantMessage:Instant":
             sender = dict(user_id=bot.BOT_ID, nickname=bot.BOT_NAME)
-            asker = conn.user_id or m.partner_details["user_id"]  # [I] the sender's own details
+            asker = conn.user_id or m.origin_user_id
             conn.push(lambda msg_id: responses.text_message(msg_id, sender, asker, bot.answer(m.text)))
 
     def on_SendOffline(self, m, conn) -> None:

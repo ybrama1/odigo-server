@@ -267,6 +267,12 @@ class TestServer(unittest.TestCase):
                          (41, "InstantMessage:Instant", bot.answer("hi bot"), a_id, bot.BOT_ID))
         self.assertEqual(reply.unparsed, b"")
 
+    def test_add_friend_request_to_the_bot_is_acked(self):
+        """The real client's "hello" to the bot was an add-friend request that we could not decode."""
+        from tests.test_decode import REAL_ADD_FRIEND
+        a = Client(self)
+        self.assertEqual(a.call(message(41, REAL_ADD_FRIEND, msg_id=0x3673)), (41, u32(0x3673) + u32(0)))
+
     def test_nobody_can_log_in_as_the_bot(self):
         self.assertFalse(self.handlers._password_ok(bot.BOT_ID, b""))
 
@@ -274,7 +280,7 @@ class TestServer(unittest.TestCase):
         a = Client(self)
         opcode, _ = a.call(message(41, instant(text="hi", target=bot.BOT_ID), msg_id=5))
         opcode, body = a.read()
-        self.assertEqual(decode(41, body).target_user_id, 555)  # the sender id inside the message
+        self.assertEqual(decode(41, body).target_user_id, 555)  # origin_user_id inside the message
 
     def test_a_failing_handler_does_not_drop_the_connection(self):
         a = Client(self)

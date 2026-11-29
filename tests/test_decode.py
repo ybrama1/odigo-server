@@ -121,8 +121,8 @@ PARTNER = (u64(555) + u16(1) + str8("Yesh") + u64(0) + u8(0) + u8(0) + u8(1) + u
 FONT = str8("Arial") + u8(10) + flag(False) + flag(True) + u32(255) + u32(0xFFFFFF) + u16(0) + u32(0)
 
 
-def instant(kind=1, text_format=1, text="hello", tail=True, private=b"", target=777):
-    body = (u8(kind) + u16(0) + u32(0) + u32(5190) + u32(0) + u64(0) + u64(target) + u16(0)
+def instant(kind=1, text_format=1, text="hello", tail=True, private=b"", target=777, origin=555):
+    body = (u8(kind) + u16(0) + u32(0) + u32(5190) + u32(0) + u64(origin) + u64(target) + u16(0)
             + flag(False) + u8(text_format) + (utf(text) if text_format else str16(text))
             + blob16(PARTNER))
     if tail:
@@ -131,7 +131,23 @@ def instant(kind=1, text_format=1, text="hello", tail=True, private=b"", target=
     return body
 
 
+# Captured from the real client: it sent "hello" to the bot as an add-friend request (kind 4).
+# Its partner block is 5 bytes shorter than its length prefix, which used to fail the decode.
+REAL_ADD_FRIEND = bytes.fromhex(
+    "04 00 01 ac 1e c0 01 00 00 6f b4 00 00 36 73 00 00 00 00 6b 0c 8b 67 00 00 00 00 00 01 86 "
+    "9f 04 15 00 01 00 05 68 65 6c 6c 6f 00 2f 00 00 00 00 6b 0c 8b 67 04 15 09 75 73 65 72 54 "
+    "65 73 74 31 00 00 00 18 36 f1 a0 60 00 02 01 00 00 00 01 01 00 00 00 01 01 00 00 17 05 41 "
+    "72 69 61 6c 0c 00 00 00 ff ff ff 00 16 16 16 00 00 04 09 04 09 60 00 00 00 00 00 00 00 01 "
+    "86 9f 00 02 00 00 00 08 00 00 00 00 00 00 00 00".replace(" ", ""))
+
+
 class TestInstant(unittest.TestCase):
+    def test_real_add_friend_request_keeps_its_head(self):
+        m = decode(41, REAL_ADD_FRIEND, msg_id=0x3673)
+        self.assertEqual((m.name, m.text, m.target_user_id, m.origin_user_id, m.origin_port),
+                         ("InstantMessage:AddFriendRequest", "hello", 99999, 1795984231, 28596))
+        self.assertIn("undecoded_tail", m.fields)
+
     def test_plain_message_with_all_blocks(self):
         m = decode(41, instant())
         self.assertEqual((m.name, m.text, m.target_user_id), ("InstantMessage:Instant", "hello", 777))

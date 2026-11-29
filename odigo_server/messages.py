@@ -123,8 +123,11 @@ MESSAGES: dict[int, tuple[str, str]] = {
 # Layout: CNwBaseInstantMessage::Encode 0x10025d60, kind-specific private
 # data from each class's EncodePrivateData. The sender block, font block
 # and private block are all length-prefixed on the wire.
+# `kind` is GetMessageType (+0x58): 1 Instant, 2 Url, 3 ChatRequest, 4 AddFriendRequest [V ctors read
+# the bytes 01..04 at 0x10034928]. The real client's partner block is shorter than its length
+# prefix says, so decode_message keeps what was read before it [V real log, I why].
 INSTANT = (
-    "kind:u8 message_type:u16 f_64:u32 origin_port:u32 f_6c:u32 f_74:u64 "
+    "kind:u8 encryption_kind:u16 origin_ip:u32 origin_port:u32 origin_message_id:u32 origin_user_id:u64 "
     "target_user_id:u64 f_s1:u16 from_mediator:boolean text_format:u8 text:instant_text "
     "partner_details:{PartnerDetails}/16 "
     "? font:{Font}/16 message_from_code:u8 message_from_text:blob16 "

@@ -245,3 +245,13 @@ server_time unit (seconds) are guesses [I].
 ## The bot (user 99999, "Odigo Bot")
 
 A normal row in the users table (made at start-up), so search, GetUser and ChatPartnersQuery find it. It is always online, nobody can log in as it, and an instant message sent to it is ACKed. A plain text message (kind 1) gets one text message back from the bot, built from the same layout the client decodes (`responses.TEXT_MESSAGE`) with an empty font and the bot's id and nickname as sender [I: the client accepts it; not tried with the real client]. The reply text comes from `bot.answer()`.
+
+## Instant-message head, as seen in a real log
+
+First body byte = message type (1 Instant, 2 Url, 3 ChatRequest, 4 AddFriendRequest
+[V constructors], so "hello" typed into the Add Friend dialog arrives as type 4), then
+encryption_kind u16, origin_ip u32, origin_port u32 (the client's P2P port), origin_message_id u32
+(equals the header msg_id), origin_user_id u64 (the sender), target_user_id u64 [V getter names,
+real values match]. The partner block in the real message is 42 bytes while its length prefix
+says 47, so the decoder keeps everything read up to that point (`undecoded_tail`) [V log, I cause].
+The server ACKs an add-friend request to the bot; what reply the client expects is unknown [I].
