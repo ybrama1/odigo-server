@@ -1,0 +1,159 @@
+import unittest
+
+from odigo_server import DecodeError, Header, decode_message
+from odigo_server.reader import Reader
+from tests.wire import *
+
+
+def decode(opcode, body, **kw):
+    return decode_message(Header.parse(header(opcode, **kw)), body)
+
+
+class TestReader(unittest.TestCase):
+    def test_integers_are_big_endian(self):
+        r = Reader(u8(1) + u16(2) + u32(3) + u64(2**40))
+        self.assertEqual((r.u8(), r.u16(), r.u32(), r.u64()), (1, 2, 3, 2**40))
+
+    def test_boolean_is_true_only_for_one(self):
+        r = Reader(b"\x01\x02\x00")
+        self.assertEqual([r.boolean(), r.boolean(), r.boolean()], [True, False, False])
+
+    def test_strings(self):
+        r = Reader(str8("שלום") + str16("abc") + utf("é"))
+        self.assertEqual((r.str8(), r.str16(), r.utf()), ("שלום", "abc", "é"))
+
+    def test_colorref_rotation(self):
+        self.assertEqual(Reader(u32(0x00112233)).colorref(), 0x11 | (0x2233 << 8))
+
+    def test_short_buffer_raises(self):
+        with self.assertRaises(DecodeError):
+            Reader(b"\x00").u16()
+
+
+class TestHeader(unittest.TestCase):
+    def test_fields_and_compression_flag(self):
+        h = Header.parse(header(27, msg_id=9, seq=1, total=2, compressed=True))
+        self.assertEqual((h.opcode, h.type, h.msg_id, h.seq, h.total_seq, h.compressed),
+                         (27, 0x43, 9, 1, 2, True))
+
+    def test_rejects_short_and_out_of_range(self):
+        with self.assertRaises(DecodeError):
+            Header.parse(b"\x00" * 10)
+        with self.assertRaises(DecodeError):
+            Header.parse(header(27, total=0x15))
+
+
+class TestRequests(unittest.TestCase):
+    def test_login(self):
+        body = (AUTH + u16(0x414) + u32(1000) + u8(1) + u8(2) + u8(3) + u16(9) + u16(0)
+                + u8(1) + flag(True) + flag(False) + u8(0) + u16(4) + flag(False))
+        m = decode(5, body)
+        self.assertEqual(m.name, "Login")
+        self.assertEqual((m.user_id, m.brand_id, m.update_id), (123456, 7, 42))
+        self.assertEqual((m.auth_80, m.auth_78, m.password), (0xAAAA, 0xBBBB, b"s3cret"))
+        self.assertEqual((m.odigo_version, m.update_num, m.language), (0x414, 1000, 9))
+        self.assertEqual(m.unparsed, b"")
+
+    def test_keepalive_and_list(self):
+        self.assertEqual(decode(27, UPDATE + u32(11) + u32(22) + u32(33)).f_74, 22)
+        ids = decode(29, UPDATE + u16(3) + b"".join(map(u64, (5, 6, 7)))).friend_ids
+        self.assertEqual(ids, [5, 6, 7])
+
+    def test_no_field_messages(self):
+        self.assertEqual(decode(6, UPDATE).name, "Logout")
+        self.assertEqual(decode(24, b"").name, "IsAlive")
+
+    def test_unknown_opcode_keeps_body(self):
+        m = decode(14, b"\xde\xad")
+        self.assertEqual((m.name, m.unparsed), ("Unknown(14)", b"\xde\xad"))
+
+    def test_extra_bytes_are_kept(self):
+        self.assertEqual(decode(6, UPDATE + b"xy").unparsed, b"xy")
+
+    def test_truncated_body_raises(self):
+        with self.assertRaises(DecodeError):
+            decode(27, UPDATE + u32(1))
+
+    def test_synchronize_friend_list_groups(self):
+        entry = u8(1) + u32(77) + u8(2) + u8(0)
+        body = UPDATE + u16(1) + u8(0) + u16(2) + entry * 2 + u16(1) + entry
+        groups = decode(46, body).groups
+        self.assertEqual([len(g) for g in groups], [2, 1])
+        self.assertEqual(groups[0][0]["friend_id"], 77)
+
+
+class TestAckNack(unittest.TestCase):
+    def test_ack_is_chosen_by_type_byte(self):
+        m = decode(1, u32(55) + u8(1) + u64(123456), type_=2)
+        self.assertEqual((m.name, m.response_to_id, m.target_user_id), ("Ack", 55, 123456))
+
+    def test_nack(self):
+        m = decode(2, u32(55) + u8(0) + str8("denied") + u64(9), type_=3)
+        self.assertEqual((m.name, m.reason), ("Nack", "denied"))
+
+
+DEMOGRAPHICS = (str8("Yeshurun") + str8("Brama") + u8(19) + u8(0) + u8(0) + u8(0) + u8(1)
+                + u64(0) + u8(1) + u8(2) + u8(3) + u16(0) + u8(2) + u8(1) + u8(2)
+                + utf("free text") + flag(False) + flag(True) + flag(True) + u16(0)
+                + flag(False) + u16(0))
+
+
+class TestDemographics(unittest.TestCase):
+    def test_registration_keeps_rsa_tail_raw(self):
+        m = decode(7, AUTH + DEMOGRAPHICS + b"\xaa" * 64)
+        d = m.demographics
+        self.assertEqual((d["first_name"], d["age"], d["languages"], d["free_text"]),
+                         ("Yeshurun", 19, [1, 2], "free text"))
+        self.assertEqual(m.rsa_tail, b"\xaa" * 64)
+
+    def test_update_without_and_with_version_tail(self):
+        short = decode(15, AUTH + DEMOGRAPHICS).demographics
+        self.assertNotIn("has_voice_chat", short)
+        tail = flag(True) + str8("a") + str8("b") + str16("c") + flag(False) + str8("") \
+            + flag(True) + flag(False)
+        full = decode(15, AUTH + DEMOGRAPHICS + tail).demographics
+        self.assertEqual((full["has_voice_chat"], full["str_84"]), (True, "c"))
+
+
+PARTNER = (u64(555) + u16(1) + str8("Yesh") + u64(0) + u8(0) + u8(0) + u8(1) + u8(0) * 4
+           + flag(False) * 3 + flag(True) + flag(False) + u16(0) + str8("") + blob8(b"")
+           + u8(0))
+FONT = str8("Arial") + u8(10) + flag(False) + flag(True) + u32(255) + u32(0xFFFFFF) + u16(0) + u32(0)
+
+
+def instant(kind=1, text_format=1, text="hello", tail=True, private=b""):
+    body = (u8(kind) + u16(0) + u32(0) + u32(5190) + u32(0) + u64(0) + u64(777) + u16(0)
+            + flag(False) + u8(text_format) + (utf(text) if text_format else str16(text))
+            + blob16(PARTNER))
+    if tail:
+        body += (blob16(FONT) + u8(0) + blob16(b"") + u64(777) + u16(0)
+                 + u16(1) + blob16(private))
+    return body
+
+
+class TestInstant(unittest.TestCase):
+    def test_plain_message_with_all_blocks(self):
+        m = decode(41, instant())
+        self.assertEqual((m.name, m.text, m.target_user_id), ("InstantMessage:Instant", "hello", 777))
+        self.assertEqual((m.partner_details["nickname"], m.font["face"], m.more_brand_id),
+                         ("Yesh", "Arial", 1))
+        self.assertEqual(m.unparsed, b"")
+
+    def test_without_optional_tail_and_with_ansi_text(self):
+        m = decode(41, instant(tail=False, text_format=0, text="plain"))
+        self.assertEqual(m.text, "plain")
+        self.assertNotIn("font", m.fields)
+
+    def test_kind_selects_private_fields(self):
+        m = decode(41, instant(kind=2, private=str16("http://x") + flag(True)))
+        self.assertEqual((m.name, m.private["url"]), ("InstantMessage:Url", "http://x"))
+        m = decode(41, instant(kind=60, private=str16("alert") + flag(True) + u32(1) + u8(2)))
+        self.assertEqual((m.name, m.private["str_180"]), ("InstantMessage:ServerMessage", "alert"))
+
+    def test_unknown_kind_keeps_private_raw(self):
+        m = decode(41, instant(kind=99, private=b"zz"))
+        self.assertEqual((m.name, m.private), ("InstantMessage:Unknown", {"unparsed": b"zz"}))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,94 @@
+"""Threaded TCP server: accept the client, pull out messages, call you back.
+
+It only receives; it never writes to the socket. Everything it does is
+logged on the "odigo_server" logger (INFO: connect, transport, each
+message; WARNING: anything undecodable; DEBUG: raw bytes), so a client that
+connects but sends nothing usable is visible.
+"""
+
+import logging
+import socketserver
+from typing import Callable
+
+from . import transport
+from .decode import Message, decode_message
+from .errors import DecodeError, FramingError, OdigoError
+from .header import SIZE, Header
+from .reader import DEFAULT_CHARSET
+
+log = logging.getLogger("odigo_server")
+
+
+class Connection(socketserver.StreamRequestHandler):
+    """One client. Picks the transport from the first byte (0x4F = persistent
+    TCP frame, 'P' = HTTP POST), then handles messages until it hangs up."""
+
+    def setup(self) -> None:
+        super().setup()
+        self.peer = "%s:%s" % self.client_address[:2]
+        self.transport: str | None = None
+        self.reassembler = transport.Reassembler()
+
+    def handle(self) -> None:
+        log.info("[%s] connected", self.peer)
+        try:
+            self._receive()
+        except (EOFError, ConnectionError) as exc:
+            log.info("[%s] closed (%s)", self.peer, exc)
+        except OdigoError as exc:
+            self._fail(exc, "framing error")
+        log.info("[%s] disconnected", self.peer)
+
+    def _receive(self) -> None:
+        first = self.rfile.peek(1)[:1]
+        if first == bytes([transport.FRAME_MAGIC]):
+            self.transport, read = "persistent TCP", transport.read_persistent_frame
+        elif first == b"P":
+            self.transport, read = "HTTP tunnel", transport.read_http_post
+        elif first:
+            raise FramingError(f"unknown transport, first bytes {self.rfile.peek(16)[:16].hex(' ')}")
+        else:
+            raise EOFError("no data sent")
+        log.info("[%s] transport: %s", self.peer, self.transport)
+        while True:
+            self._handle_message(read(self.rfile))
+
+    def _handle_message(self, buffer: bytes) -> None:
+        log.debug("[%s] message buffer: %s", self.peer, buffer.hex(" "))
+        try:
+            header = Header.parse(buffer[:SIZE])
+            payload = self.reassembler.add(header, buffer[SIZE:])
+            if payload is None:
+                return  # more fragments to come
+            message = decode_message(header, transport.decompress(header, payload),
+                                     self.server.charset)
+        except DecodeError as exc:
+            return self._fail(exc, "undecodable message")
+        log.info("[%s] %s (opcode %d)", self.peer, message.name, header.opcode)
+        self.server.on_message(message, self)
+
+    def _fail(self, exc: OdigoError, what: str) -> None:
+        log.warning("[%s] %s: %s", self.peer, what, exc)
+        if self.server.on_error:
+            self.server.on_error(exc, self)
+
+
+class OdigoServer(socketserver.ThreadingTCPServer):
+    """Usage::
+
+        server = OdigoServer(("0.0.0.0", 2562), lambda message, conn: print(message))
+        server.serve_forever()
+    """
+
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(
+        self,
+        address: tuple[str, int],
+        on_message: Callable[[Message, Connection], None],
+        on_error: Callable[[Exception, Connection], None] | None = None,
+        charset: str = DEFAULT_CHARSET,
+    ) -> None:
+        super().__init__(address, Connection)
+        self.on_message, self.on_error, self.charset = on_message, on_error, charset

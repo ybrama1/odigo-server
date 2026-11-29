@@ -1,0 +1,93 @@
+"""Getting message buffers out of a socket stream.
+
+The client reaches its server over TCP in one of two ways (OdigoNet imports
+no sendto/recvfrom; the class name "CUdpManager" is historical). Which one is
+the user's connection preference, so a server must accept both:
+
+* Persistent TCP, port Network.OdigoPort (2562). Each message is a frame
+  ``0x4F | u16 1 | u16 length | message``.
+  [V CTcpNetConnection::SendData 0x100046c0, PersistentListener 0x10004a80]
+* HTTP tunnel, port Network.OdigoTcpPort (80). Each message is the body of
+  an HTTP/1.0 POST on a long-lived connection. [V SendHttpData 0x10004750]
+
+Then: bit 0x80 of the opcode means the payload is zlib [V OdigoNetProt
+0x1000184b], and a message may be split into up to 20 fragments sharing a
+msg_id [V 0x100017aa]; fragments are joined in seq order [I].
+"""
+
+import zlib
+
+from .errors import DecodeError, FramingError
+from .header import Header
+
+FRAME_MAGIC = 0x4F  # 'O'
+MAX_FRAME = 0x2000  # the client itself drops frames at or above this [V 0x10004be7]
+
+
+def read_exact(stream, n: int) -> bytes:
+    data = stream.read(n)
+    if len(data) < n:
+        raise EOFError("connection closed mid-frame")
+    return data
+
+
+def read_persistent_frame(stream) -> bytes:
+    """One persistent-TCP frame -> its message. Raises EOFError at end of stream."""
+    prefix = stream.read(5)
+    if not prefix:
+        raise EOFError("connection closed")
+    if len(prefix) < 5:
+        raise EOFError("connection closed mid-frame")
+    channel = int.from_bytes(prefix[1:3], "big")  # always 1 from this client; meaning [I]
+    length = int.from_bytes(prefix[3:5], "big")
+    if prefix[0] != FRAME_MAGIC:
+        raise FramingError(f"unexpected frame type 0x{prefix[0]:02x}")
+    if channel + length + 6 >= MAX_FRAME:
+        raise FramingError(f"frame too large ({length} bytes)")
+    return read_exact(stream, length)
+
+
+def read_http_post(stream) -> bytes:
+    """One HTTP POST -> its body. Raises EOFError at end of stream."""
+    if not stream.readline(65536):
+        raise EOFError("connection closed")
+    length = None
+    for _ in range(100):  # header lines, ended by an empty line
+        line = stream.readline(65536)
+        if not line:
+            raise EOFError("connection closed mid-headers")
+        if not line.strip():
+            break
+        name, _, value = line.decode("latin-1").partition(":")
+        if name.strip().lower() == "content-length":
+            length = int(value) if value.strip().isdigit() else None
+    if length is None:
+        raise FramingError("POST without a valid Content-length")
+    return read_exact(stream, length)
+
+
+class Reassembler:
+    """Joins fragments of one message; single-fragment messages pass through."""
+
+    def __init__(self) -> None:
+        self._parts: dict[int, dict[int, bytes]] = {}
+
+    def add(self, header: Header, payload: bytes) -> bytes | None:
+        """The whole payload once the last fragment arrived, else None."""
+        if header.total_seq <= 1:
+            return payload
+        parts = self._parts.setdefault(header.msg_id, {})
+        parts[header.seq] = payload
+        if len(parts) < header.total_seq:
+            return None
+        del self._parts[header.msg_id]
+        return b"".join(parts[seq] for seq in sorted(parts))
+
+
+def decompress(header: Header, payload: bytes) -> bytes:
+    if not header.compressed:
+        return payload
+    try:
+        return zlib.decompress(payload)
+    except zlib.error as exc:
+        raise DecodeError(f"bad zlib payload: {exc}") from exc

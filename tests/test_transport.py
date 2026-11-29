@@ -1,125 +1,114 @@
-"""Persistent-TCP transport (the client's default direct connection),
-transport auto-detection and connection-level logging.
-"""
-
 import io
 import socket
 import threading
-import time
 import unittest
 
-from odigo_server.exceptions import FramingError
-from odigo_server.messages import session
-from odigo_server.receiver import (
-    OdigoConnection,
-    OdigoServer,
-    read_persistent_frame,
-)
-from tests import helpers
-from tests.test_receiver import _Collector, keepalive_wire
+from odigo_server import FramingError, Header, OdigoServer
+from odigo_server.transport import Reassembler, read_http_post, read_persistent_frame
+from tests.wire import *
+
+KEEPALIVE = UPDATE + u32(11) + u32(22) + u32(33)
 
 
-class TestPersistentFrame(unittest.TestCase):
-    def test_roundtrip(self):
-        body = b"hello"
-        ftype, a, got = read_persistent_frame(io.BytesIO(helpers.persistent_frame(body)))
-        self.assertEqual((ftype, a, got), (0x4F, 1, body))
-
-    def test_eof_before_frame(self):
+class TestFraming(unittest.TestCase):
+    def test_persistent_frames_back_to_back(self):
+        stream = io.BufferedReader(io.BytesIO(persistent_frame(b"one") + persistent_frame(b"two")))
+        self.assertEqual([read_persistent_frame(stream), read_persistent_frame(stream)],
+                         [b"one", b"two"])
         with self.assertRaises(EOFError):
-            read_persistent_frame(io.BytesIO(b""))
+            read_persistent_frame(stream)
 
-    def test_truncated_body(self):
-        frame = helpers.persistent_frame(b"abcdef")[:-2]
-        with self.assertRaises(EOFError):
-            read_persistent_frame(io.BytesIO(frame))
-
-    def test_oversized_frame_rejected(self):
-        frame = b"\x4f\x00\x01" + (0x2000).to_bytes(2, "big")
+    def test_persistent_rejects_oversize_and_truncation(self):
         with self.assertRaises(FramingError):
-            read_persistent_frame(io.BytesIO(frame))
+            read_persistent_frame(io.BytesIO(b"\x4f" + u16(1) + u16(0x2000)))
+        with self.assertRaises(EOFError):
+            read_persistent_frame(io.BytesIO(persistent_frame(b"abcdef")[:-2]))
+
+    def test_http_post_with_mixed_line_endings(self):
+        stream = io.BytesIO(http_post(b"payload") + http_post(b"again"))
+        self.assertEqual([read_http_post(stream), read_http_post(stream)], [b"payload", b"again"])
+
+    def test_http_post_needs_content_length(self):
+        with self.assertRaises(FramingError):
+            read_http_post(io.BytesIO(b"POST / HTTP/1.0\r\nHost: x\r\n\r\n"))
 
 
-class TestAutoDetect(unittest.TestCase):
-    def _run(self, raw: bytes, expect_messages: int):
-        c = _Collector()
-        left, right = socket.socketpair()
-        conn = OdigoConnection(right, c.on_message, c.on_error)
-        t = threading.Thread(target=conn.serve_forever, daemon=True)
-        t.start()
-        left.sendall(raw)
-        deadline = time.time() + 5
-        while len(c.messages) < expect_messages and time.time() < deadline:
-            time.sleep(0.01)
-        left.close()
-        t.join(timeout=5)
-        return c, conn
+class TestReassembler(unittest.TestCase):
+    def test_fragments_arrive_out_of_order(self):
+        r, parse = Reassembler(), lambda seq: Header.parse(header(27, msg_id=5, seq=seq, total=3))
+        self.assertIsNone(r.add(parse(2), b"C"))
+        self.assertIsNone(r.add(parse(0), b"A"))
+        self.assertEqual(r.add(parse(1), b"B"), b"ABC")
 
-    def test_persistent_single_message(self):
-        raw = helpers.persistent_frame(keepalive_wire())
-        c, conn = self._run(raw, 1)
-        self.assertEqual(conn.transport, "persistent")
-        self.assertIsInstance(c.messages[0], session.CNwKeepAliveMessage)
+    def test_single_fragment_passes_through(self):
+        self.assertEqual(Reassembler().add(Header.parse(header(27)), b"x"), b"x")
 
-    def test_persistent_two_messages_in_one_segment(self):
-        raw = b"".join(helpers.persistent_frame(keepalive_wire(msg_id=i)) for i in (7, 8))
-        c, _ = self._run(raw, 2)
-        self.assertEqual([m.header.msg_id for m in c.messages], [7, 8])
 
-    def test_persistent_compressed(self):
-        raw = helpers.persistent_frame(keepalive_wire(compressed=True))
-        c, _ = self._run(raw, 1)
-        self.assertIsInstance(c.messages[0], session.CNwKeepAliveMessage)
+class ServerCase(unittest.TestCase):
+    """A real OdigoServer on an ephemeral port; messages and errors are collected."""
 
-    def test_http_still_detected(self):
-        c, conn = self._run(helpers.http_post(keepalive_wire()), 1)
-        self.assertEqual(conn.transport, "http")
-        self.assertEqual(len(c.messages), 1)
+    def setUp(self):
+        self.messages, self.errors = [], []
+        self.changed = threading.Event()  # set whenever a message or error arrives
+        self.server = OdigoServer(
+            ("127.0.0.1", 0),
+            lambda m, c: (self.messages.append((m, c)), self.changed.set()),
+            lambda e, c: (self.errors.append(e), self.changed.set()))
+        threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.server.timeout = 0.05
 
-    def test_unknown_transport_is_reported_not_silent(self):
-        c, conn = self._run(b"\x00\x01garbage", 0)
-        self.assertIsNone(conn.transport)
-        self.assertEqual(len(c.errors), 1)
-        self.assertIsInstance(c.errors[0], FramingError)
+    def send(self, *chunks, expect=1):
+        """Send the chunks, then wait until `expect` messages/errors arrived."""
+        with socket.create_connection(self.server.server_address, timeout=5) as s:
+            for chunk in chunks:
+                s.sendall(chunk)
+            for _ in range(500):
+                if len(self.messages) + len(self.errors) >= expect:
+                    return
+                self.changed.wait(0.01)
+            self.fail("nothing arrived")
 
-    def test_undecodable_message_reaches_error_callback(self):
-        raw = helpers.persistent_frame(b"\x00" * 3)  # shorter than the header
-        c, _ = self._run(raw, 0)
-        for _ in range(100):
-            if c.errors:
-                break
-            time.sleep(0.01)
-        self.assertEqual(len(c.errors), 1)
 
-    def test_connection_logging(self):
-        with self.assertLogs("odigo_server", level="INFO") as logs:
-            self._run(helpers.persistent_frame(keepalive_wire()), 1)
+class TestServer(ServerCase):
+    def test_persistent_transport(self):
+        self.send(persistent_frame(message(27, KEEPALIVE)))
+        message_, conn = self.messages[0]
+        self.assertEqual((message_.name, message_.f_78, conn.transport),
+                         ("KeepAlive", 33, "persistent TCP"))
+
+    def test_http_transport_with_zlib(self):
+        self.send(http_post(message(27, KEEPALIVE, compress=True)))
+        self.assertEqual((self.messages[0][0].f_70, self.messages[0][1].transport),
+                         (11, "HTTP tunnel"))
+
+    def test_fragmented_message_is_delivered_once_complete(self):
+        self.send(persistent_frame(message(27, KEEPALIVE[:10], msg_id=3, seq=0, total=2)),
+                  persistent_frame(message(27, KEEPALIVE[10:], msg_id=3, seq=1, total=2)))
+        self.assertEqual(self.messages[0][0].f_74, 22)
+
+    def test_several_messages_on_one_connection(self):
+        self.send(persistent_frame(message(6, UPDATE, msg_id=1)),
+                  persistent_frame(message(27, KEEPALIVE, msg_id=2)), expect=2)
+        self.assertEqual([m.name for m, _ in self.messages], ["Logout", "KeepAlive"])
+
+    def test_unknown_transport_is_reported(self):
+        self.send(b"\x00\x01garbage")
+        self.assertIsInstance(self.errors[0], FramingError)
+
+    def test_undecodable_message_is_reported_and_logged(self):
+        with self.assertLogs("odigo_server", "WARNING"):
+            self.send(persistent_frame(message(27, b"\x00")))
+        self.assertEqual(len(self.errors), 1)
+
+    def test_connection_is_logged(self):
+        with self.assertLogs("odigo_server", "INFO") as logs:
+            self.send(persistent_frame(message(27, KEEPALIVE)))
+            self.server.shutdown()
         text = "\n".join(logs.output)
-        self.assertIn("connected", text)
-        self.assertIn("persistent TCP framing", text)
-        self.assertIn("opcode=27", text)
-        self.assertIn("disconnected", text)
-
-
-class TestServerPersistentEndToEnd(unittest.TestCase):
-    def test_login_over_persistent_tcp(self):
-        c = _Collector()
-        server = OdigoServer(("127.0.0.1", 0), c.on_message, c.on_error)
-        port = server.server_address[1]
-        t = threading.Thread(target=server.serve_forever, daemon=True)
-        t.start()
-        try:
-            wire = helpers.header(5) + helpers.login_body()
-            with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
-                s.sendall(helpers.persistent_frame(wire))
-                self.assertTrue(c.done.wait(timeout=5))
-            msg = c.messages[0]
-            self.assertIsInstance(msg, session.CNwLoginMessage)
-            self.assertEqual(msg.user_id, 123456)
-        finally:
-            server.shutdown()
-            server.server_close()
-            t.join(timeout=5)
+        self.assertIn("transport: persistent TCP", text)
+        self.assertIn("KeepAlive (opcode 27)", text)
 
 
 if __name__ == "__main__":

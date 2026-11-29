@@ -1,82 +1,39 @@
-"""The 11-byte Odigo message header.
+"""The 11-byte message header. [V CNwMessage::Encode 0x1002b5f0 / Decode 0x1002b760]
 
-Wire layout (big-endian), verified against CNwMessage::Encode /
-CNwMessage::Decode in OdigoMsg.dll:
+    u16 opcode (the 0x80 bit = payload is zlib)  u8 type  u32 msg_id
+    u16 seq  u16 total_seq          all big-endian
 
-    offset  size  field
-    0       2     opcode (u16). Bit 7 of byte 0 is the compression flag:
-                  when set, the payload after the header is a zlib stream
-                  (OdigoZ.dll = zlib 1.1.3); the receiver clears the bit
-                  after decompression. [V OdigoNetProt 0x1000184b-0x10001926]
-    2       1     type/version byte. 0x43 for normal messages
-                  (CNwMessage::Encode writes 0x43). 2 = ACK
-                  (CNwMessage::m_sAck), 3 = NACK (m_sNack) - the ACK/NACK
-                  classes are chosen by this byte, not by the opcode.
-                  [V OdigoNetProt 0x10002611-0x1000264b]
-    3       4     message id (u32)
-    7       2     sequence number of this fragment (u16)
-    9       2     total number of fragments (u16)
-
-CNwMessage::Decode rejects seq > 0x14 and total_seq > 0x14 with
-CNwMessageDecodingException. [V OdigoMsg 0x1002b760]
+type is 0x43 for normal messages, 2 for ACK, 3 for NACK (chosen by this
+byte, not by the opcode [V OdigoNetProt 0x10002611]). seq and total_seq are
+fragment numbers, both at most 0x14.
 """
-
-from __future__ import annotations
 
 import struct
 from dataclasses import dataclass
 
-from .exceptions import MessageDecodingError
+from .errors import DecodeError
 
-HEADER_SIZE = 11
-
-TYPE_ACK = 2        # CNwMessage::m_sAck  [V OdigoMsg data export]
-TYPE_NACK = 3       # CNwMessage::m_sNack [V OdigoMsg data export]
-TYPE_NORMAL = 0x43  # written by CNwMessage::Encode [V OdigoMsg 0x1002b5f0]
-
-MAX_SEQ = 0x14  # seq and total_seq upper bound [V OdigoMsg 0x1002b760]
-
-COMPRESSED_FLAG = 0x80  # bit 7 of header byte 0 [V OdigoNetProt 0x1000184b]
+SIZE = 11
+TYPE_ACK, TYPE_NACK = 2, 3
+MAX_FRAGMENT = 0x14
+COMPRESSED = 0x80
 
 
-@dataclass
-class MessageHeader:
+@dataclass(frozen=True)
+class Header:
     opcode: int
-    type_ver: int
+    type: int
     msg_id: int
     seq: int
     total_seq: int
-    compressed: bool = False
+    compressed: bool
 
     @classmethod
-    def parse(cls, data: bytes) -> "MessageHeader":
-        if len(data) < HEADER_SIZE:
-            raise MessageDecodingError(
-                f"header needs {HEADER_SIZE} bytes, got {len(data)}"
-            )
-        raw_opcode, type_ver, msg_id, seq, total_seq = struct.unpack(
-            ">HBIHH", data[:HEADER_SIZE]
-        )
-        compressed = bool(raw_opcode & COMPRESSED_FLAG)
-        opcode = raw_opcode & ~COMPRESSED_FLAG
-        # CNwMessage::Decode validation [V OdigoMsg 0x1002b760]
-        if seq > MAX_SEQ or total_seq > MAX_SEQ:
-            raise MessageDecodingError(
-                f"fragment numbers out of range: seq={seq} total_seq={total_seq}"
-            )
-        return cls(opcode, type_ver, msg_id, seq, total_seq, compressed)
-
-    def build(self) -> bytes:
-        """Serialize (used by tests and fixtures)."""
-        opcode = self.opcode | (COMPRESSED_FLAG if self.compressed else 0)
-        return struct.pack(
-            ">HBIHH", opcode, self.type_ver, self.msg_id, self.seq, self.total_seq
-        )
-
-    @property
-    def is_ack(self) -> bool:
-        return self.type_ver == TYPE_ACK
-
-    @property
-    def is_nack(self) -> bool:
-        return self.type_ver == TYPE_NACK
+    def parse(cls, data: bytes) -> "Header":
+        if len(data) < SIZE:
+            raise DecodeError(f"header needs {SIZE} bytes, got {len(data)}")
+        raw_opcode, type_, msg_id, seq, total = struct.unpack(">HBIHH", data[:SIZE])
+        if seq > MAX_FRAGMENT or total > MAX_FRAGMENT:
+            raise DecodeError(f"fragment numbers out of range: {seq}/{total}")
+        return cls(raw_opcode & ~COMPRESSED, type_, msg_id, seq, total,
+                   bool(raw_opcode & COMPRESSED))
