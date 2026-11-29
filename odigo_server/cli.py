@@ -4,6 +4,7 @@ Port 2562 is the persistent-TCP transport, 80 the HTTP tunnel (ports below 1024 
 import argparse
 import logging
 import threading
+import time
 
 from .handlers import Handlers
 from .server import OdigoServer
@@ -31,7 +32,7 @@ def main(argv=None) -> int:
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
 
-    handlers = Handlers(Store(args.db), show)
+    handlers = Handlers(Store(args.db, first_user_id=int(time.time())), show)
     servers = []
     for port in args.port or DEFAULT_PORTS:
         try:

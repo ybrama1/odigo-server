@@ -171,6 +171,11 @@ fields below. Verified from the client's Decode functions.
   same number as tcp_p2p_port), not a user status: SetUserStatus takes a u8, SetTCPP2PPort a u16.
 * RegistrationResponse (135) [V Decode 0x1000f540, Encode 0x1000f3e0, getters]:
   registration_id u64, user_id u64, status u8 (1 = ok).
+* GraphQueryResponse (138 for opcode 10, 146 for opcode 18) [V Decode 0x10006570,
+  codes from the OdigoMsg data exports]: encryption u8 (must be 0), u16, population
+  segment u8, item count u8, items. We send zero items.
+* SpecialSearch `start_from_record` is 1 for the first page in the real log, so it is
+  treated as 1-based [I].
 * KeepAliveResponse (155) [V 0x100036b0]: first_offline u32, last_offline u32.
 
 Framing. Persistent TCP: `4F | u16 extra | u16 length | extra bytes | message`;

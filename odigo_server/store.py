@@ -10,7 +10,11 @@ FIRST_USER_ID = 100000
 
 
 class Store:
-    def __init__(self, path: str = ":memory:") -> None:
+    def __init__(self, path: str = ":memory:", first_user_id: int = FIRST_USER_ID) -> None:
+        # The client keeps every user it ever registered; registering an id it already has
+        # fails with E012 [V AddUser 0x1000ac20 refuses an existing id]. So ids must not
+        # restart after the database is deleted: the caller passes a floor such as the clock.
+        self._first_id = first_user_id
         if path != ":memory:":  # the file holds the server's private key and the users' secrets
             os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
         self._db = sqlite3.connect(path, check_same_thread=False)
@@ -43,8 +47,8 @@ class Store:
         with self._lock, self._db:
             return self._db.execute(
                 "INSERT INTO users (user_id, password, first_name, last_name) VALUES "
-                "((SELECT COALESCE(MAX(user_id) + 1, ?) FROM users), ?, ?, ?)",
-                (FIRST_USER_ID, password, first_name, last_name)).lastrowid
+                "((SELECT MAX(COALESCE(MAX(user_id), 0) + 1, ?) FROM users), ?, ?, ?)",
+                (self._first_id, password, first_name, last_name)).lastrowid
 
     def ensure_user(self, user_id: int, first_name: str) -> None:
         """Make sure a user with this id exists (used for the bot)."""

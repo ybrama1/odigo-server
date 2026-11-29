@@ -64,6 +64,11 @@ RESPONSES: dict[int, tuple[str, str]] = {
     # [V Decode 0x10010f30, CSearchDetails::Decode 0x10021bd0] more-records flag, encryption
     # byte (0 = records readable), u16 count, records
     35: ("SpecialSearchResponse", "has_more:boolean encryption:u8 users:[{SearchResult}]"),
+    # [V Decode 0x10006570, shared by the statistics (10) and realtime (18) graph queries]
+    # encryption byte (must be 0), u16, u8 population segment, u8 item count, items.
+    # The client repeats the realtime query every 20 s until it gets this answer.
+    10: ("GraphQueryResponse", "encryption:u8 reserved:u16 population_segment:u8 count:u8"),
+    18: ("GraphQueryResponse", "encryption:u8 reserved:u16 population_segment:u8 count:u8"),
     # Friend presence (Notification struct below)
     22: ("CheckBuddiesResponse", "reserved:u16 sequence:u8 notifications:[{Notification}]"),
     29: ("FriendsNotification", "server_time:u32 users:[{FriendState}]8"),  # [V 0x1000afc0]

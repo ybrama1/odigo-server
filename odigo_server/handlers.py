@@ -185,10 +185,16 @@ class Handlers:
     def on_SpecialSearch(self, m, conn) -> dict:
         """Search users by first name (str_70), last name (str_74), nickname (str_78) [V getters]."""
         found, more = self.store.search(m.str_70, m.str_74, m.str_78, exact=m.f_84,
-                                        start=m.start_from_record)
+                                        start=max(m.start_from_record - 1, 0))  # the client counts from 1 [I]
         users = [dict(user_id=uid, nickname=first or str(uid), first_name=first, last_name=last)
                  for uid, first, last in found]
         return dict(has_more=more, users=users)
+
+    def on_StatisticsGraphQuery(self, m, conn) -> dict:
+        """An empty graph: we have no statistics to show."""
+        return {}
+
+    on_RealtimeGraphQuery = on_StatisticsGraphQuery
 
     def on_ChatModeUpdate(self, m, conn) -> None:
         """Mood/status change. The client has no response class for it [V], so no answer."""

@@ -39,3 +39,14 @@ Second log: the client accepted the key and sent Registration, but with an
 extra 49-byte block after the opcode, so the header looked corrupt ("fragment
 numbers out of range"). `strip_auth_block` in `header.py` removes it; the
 captured bytes are `REAL_REGISTRATION` in `tests/test_handlers.py`.
+
+## E012 "Registration failed" although the server answered
+
+The client saves every user it registers and refuses a new one whose id it
+already has: after a successful RegistrationResponse (status 1) it calls
+`CDataStorage::AddUser`, which returns 0 for an existing id and the client then
+shows E012 [V OdigoEngineDll 0x10012173-0x100121d7, OdigoShared 0x1000ac20].
+Ids restarted at 100000 whenever `odigo.db` was deleted, so they collided with
+the client's old users. The CLI now starts ids at the current time (`first_user_id`
+in `Store`), so a deleted database no longer repeats ids. Whether the client
+accepted any earlier registration is not shown by the logs [I].

@@ -37,6 +37,12 @@ def login(user_id, password, msg_id=2):
 
 
 class TestStore(unittest.TestCase):
+    def test_ids_start_at_the_floor(self):
+        """After a database reset the client still knows the old ids, so new ones must be higher."""
+        store = Store(first_user_id=5000)
+        self.assertEqual(store.add_user(b"x"), 5000)
+        self.assertEqual(store.add_user(b"x"), 5001)
+
     def test_users_get_increasing_ids_and_their_password_is_kept(self):
         store = Store()
         a, b = store.add_user(b"x"), store.add_user(b"y", "Dana")
@@ -342,6 +348,22 @@ class TestServer(unittest.TestCase):
         self.assertEqual((opcode, body), (163, u32(32) + flag(0) + u8(0) + u16(2)
                          + record(100000, "Dana", "Levi") + record(100001, "Dana", "Levi")))
         self.assertEqual(a.call(search("zzz", 33))[1], u32(33) + flag(0) + u8(0) + u16(0))
+
+    def test_search_start_record_counts_from_one(self):
+        """The real client asks for record 1 first; that must not skip the first match (the bot)."""
+        a = Client(self)
+        a_id = a.register()
+        body = (u64(a_id) + u16(7) + u64(0) + str16("") + str16("") + str16("Odigo bot")
+                + str16("") + u32(1) + flag(0))
+        self.assertIn(b"Odigo Bot", a.call(message(35, body, msg_id=50))[1])
+
+    def test_graph_queries_get_an_empty_answer(self):
+        a = Client(self)
+        a_id = a.register()
+        upd = u64(a_id) + u16(7) + u64(0)
+        for request, response in ((18, 146), (10, 138)):
+            self.assertEqual(a.call(message(request, upd + b"\0" * 40, msg_id=51)),
+                             (response, u32(51) + u8(0) + u16(0) + u8(0) + u8(0)))
 
     def test_chat_mode_update_is_not_answered(self):
         a = Client(self)
