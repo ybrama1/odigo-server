@@ -1,11 +1,11 @@
-"""Getting message buffers out of a socket stream.
+"""Message buffers in and out of a socket stream.
 
 The client reaches its server over TCP in one of two ways (OdigoNet imports
 no sendto/recvfrom; the class name "CUdpManager" is historical). Which one is
 the user's connection preference, so a server must accept both:
 
 * Persistent TCP, port Network.OdigoPort (2562). Each message is a frame
-  ``0x4F | u16 1 | u16 length | message``.
+  ``0x4F | u16 1 | u16 length | message`` (the client sending).
   [V CTcpNetConnection::SendData 0x100046c0, PersistentListener 0x10004a80]
 * HTTP tunnel, port Network.OdigoTcpPort (80). Each message is the body of
   an HTTP/1.0 POST on a long-lived connection. [V SendHttpData 0x10004750]
@@ -15,6 +15,7 @@ Then: bit 0x80 of the opcode means the payload is zlib [V OdigoNetProt
 msg_id [V 0x100017aa]; fragments are joined in seq order [I].
 """
 
+import struct
 import zlib
 
 from .errors import DecodeError, FramingError
@@ -45,6 +46,19 @@ def read_persistent_frame(stream) -> bytes:
     if channel + length + 6 >= MAX_FRAME:
         raise FramingError(f"frame too large ({length} bytes)")
     return read_exact(stream, length)
+
+
+def persistent_frame(buffer: bytes) -> bytes:
+    """Wrap a message for the client. Its reader takes `0x4F | u16 extra | u16 length |
+    extra bytes | message` and throws the extra bytes away [V PersistentListener
+    0x10004a80], so we send none. (Its own frames carry 1 there [V SendData 0x100046c0].)"""
+    return bytes([FRAME_MAGIC]) + struct.pack(">HH", 0, len(buffer)) + buffer
+
+
+def http_reply(buffer: bytes) -> bytes:
+    """Wrap a message for the HTTP tunnel: "200 OK", a Content-length, a blank
+    line, the body [V GetHttpReply 0x10005280]."""
+    return b"HTTP/1.0 200 OK\r\nContent-length: %d\r\n\r\n" % len(buffer) + buffer
 
 
 def read_http_post(stream) -> bytes:

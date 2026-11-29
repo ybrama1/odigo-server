@@ -157,3 +157,15 @@ class TestInstant(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestEncodeDecodeRoundTrip(unittest.TestCase):
+    def test_every_supported_type_survives_a_round_trip(self):
+        from odigo_server.schema import STRUCTS, decode_fields, encode_fields
+        STRUCTS["Pair"] = "a:u8 b:str8"
+        spec = "n:u32 id:u64 ok:boolean s:str16 u:utf blob:blob8 ids:[u64]8 pairs:[{Pair}] one:{Pair}"
+        values = dict(n=7, id=2**40, ok=True, s="shalom", u="\u05e9", blob=b"\x01\x02", ids=[1, 2],
+                      pairs=[dict(a=1, b="x"), dict(a=2, b="y")], one=dict(a=3, b="z"))
+        out = {}
+        decode_fields(spec, Reader(encode_fields(spec, values)), out)
+        self.assertEqual(out, values)

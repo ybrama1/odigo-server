@@ -3,6 +3,8 @@
 import sqlite3
 import threading
 
+from .keys import ServerKey
+
 FIRST_USER_ID = 100000
 
 
@@ -13,6 +15,7 @@ class Store:
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, "
             "password BLOB NOT NULL, first_name TEXT, last_name TEXT)")
+        self._db.execute("CREATE TABLE IF NOT EXISTS keys (name TEXT PRIMARY KEY, value TEXT)")
         self._db.execute("CREATE TABLE IF NOT EXISTS offline (user_id INTEGER, seq INTEGER, "
                          "sent_at INTEGER, blob BLOB, PRIMARY KEY (user_id, seq))")
         self._db.execute("CREATE TABLE IF NOT EXISTS friends (user_id INTEGER, friend_id INTEGER, "
@@ -21,6 +24,15 @@ class Store:
     def _run(self, sql: str, args=()):
         with self._lock, self._db:
             return self._db.execute(sql, args)
+
+    def server_key(self) -> ServerKey:
+        """The RSA key sent to clients; made on first use and kept with the users."""
+        row = self._run("SELECT value FROM keys WHERE name = 'server'").fetchone()
+        if row:
+            return ServerKey(*map(int, row[0].split()))
+        key = ServerKey.generate()
+        self._run("INSERT INTO keys VALUES ('server', ?)", (f"{key.n} {key.d}",))
+        return key
 
     def add_user(self, password: bytes, first_name: str = "", last_name: str = "") -> int:
         """Create a user and return the new id."""

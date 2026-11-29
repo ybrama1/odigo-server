@@ -3,8 +3,9 @@
     u16 opcode (the 0x80 bit = payload is zlib)  u8 type  u32 msg_id
     u16 seq  u16 total_seq          all big-endian
 
-type is 0x43 for normal messages, 2 for ACK, 3 for NACK (chosen by this
-byte, not by the opcode [V OdigoNetProt 0x10002611]). seq and total_seq are
+type is 0x43 (the protocol version, CNwMessage::m_sProtocolVersion = 67) for
+normal messages, 2 for ACK, 3 for NACK (chosen by this byte, not by the opcode
+[V OdigoNetProt 0x10002611]). seq and total_seq are
 fragment numbers, both at most 0x14.
 """
 
@@ -14,7 +15,7 @@ from dataclasses import dataclass
 from .errors import DecodeError
 
 SIZE = 11
-TYPE_ACK, TYPE_NACK = 2, 3
+PROTOCOL_VERSION, TYPE_ACK, TYPE_NACK = 0x43, 2, 3
 MAX_FRAGMENT = 0x14
 COMPRESSED = 0x80
 
@@ -37,3 +38,12 @@ class Header:
             raise DecodeError(f"fragment numbers out of range: {seq}/{total}")
         return cls(raw_opcode & ~COMPRESSED, type_, msg_id, seq, total,
                    bool(raw_opcode & COMPRESSED))
+
+    def pack(self) -> bytes:
+        return struct.pack(">HBIHH", self.opcode | (COMPRESSED if self.compressed else 0),
+                           self.type, self.msg_id, self.seq, self.total_seq)
+
+    @classmethod
+    def new(cls, opcode: int, msg_id: int, type_: int = PROTOCOL_VERSION) -> "Header":
+        """A header for a single-fragment, uncompressed message."""
+        return cls(opcode, type_, msg_id, 1, 1, False)

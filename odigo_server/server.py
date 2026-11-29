@@ -74,24 +74,23 @@ class Connection(socketserver.StreamRequestHandler):
 
     def send(self, buffer: bytes) -> None:
         """Send one message buffer back, framed for the transport the client used."""
-        wrap = responses.http_reply if self.transport == "HTTP tunnel" else responses.persistent_frame
+        wrap = transport.http_reply if self.transport == "HTTP tunnel" else transport.persistent_frame
         with self.write_lock:
             self.wfile.write(wrap(buffer))
             self.wfile.flush()
         log.info("[%s] sent %d bytes", self.peer, len(buffer))
 
+    def push(self, make: Callable[[int], bytes]) -> None:
+        """Send a message built by `make` from a fresh msg_id."""
+        self.next_msg_id += 1
+        self.send(make(self.next_msg_id))
+
     def reply(self, request: Message, **fields) -> None:
         """Answer `request` with its response message (see responses.RESPONSES)."""
-        self.next_msg_id += 1
-        self.send(responses.reply(request, self.next_msg_id, **fields))
+        self.push(lambda msg_id: responses.reply(request, msg_id, **fields))
 
     def ack(self, request: Message) -> None:
         self.push(lambda msg_id: responses.ack(request, msg_id))
-
-    def push(self, make: Callable[[int], bytes]) -> None:
-        """Send an unsolicited message; `make` builds it from a fresh msg_id."""
-        self.next_msg_id += 1
-        self.send(make(self.next_msg_id))
 
     def finish(self) -> None:
         if self.user_id is not None and self.server.on_disconnect:

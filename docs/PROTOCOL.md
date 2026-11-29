@@ -23,7 +23,8 @@ from the first byte.
 
 * **Persistent TCP**, port `Network.OdigoPort` (2562). Frame built by
   `SendData` 0x100046c0, read by `PersistentListener` 0x10004a80:
-  `0x4F | u16 1 | u16 length | message`. A frame type `0x48` ('H') exists in
+  `0x4F | u16 1 | u16 length | message` from the client (the server's frames are
+  described under responses). A frame type `0x48` ('H') exists in
   the reader; its meaning is not established. Limit: `1 + length + 6 < 0x2000`.
 * **HTTP tunnel**, port `Network.OdigoTcpPort` (80). Each message is the
   body of an HTTP/1.0 POST on a long-lived connection (`SendHttpData`
@@ -121,6 +122,20 @@ request opcode + 128 (OdigoEngineDll 0x1001177f); ACK/NACK use opcodes 1 and
 * The two u64 auth fields (+0x78/+0x80) have no recoverable names. [I]
 * SendOffline message-blob length is taken from the preceding u16. [I]
 
+* AuthRequest (36) [V]: the client sends it before Registration (challenge
+  type 2) and holds the registration until the answer arrives. AuthResponse
+  (164) is `challenge_type:u8 key:blob16`, handled at 0x1003a610 in the
+  engine: the reply must have `response_to_id` equal to the request and a
+  key length above 0, and the key must load as an RSA public key, or the
+  client never sends Registration (it retries the AuthRequest every 10 s;
+  this is what the first real-client log showed). Key = 258 bytes
+  `bits:u16 | exponent:128 | modulus:128`, big-endian [V CPublicKey::
+  SerializeFromArray 0x10005e00, NN_Encode 0x10004800]. The client then
+  encrypts `'R' + string` with PKCS#1 v1.5 type 2 [V 0x1003ab40,
+  EncryptPublicImpl 0x10004310] and puts the result in the Registration
+  tail. What the string is (probably the password) is [I]. Challenge type 1
+  (Login without the preference flag) uses a different, constant-based
+  path [V 0x1003acb0] that is not handled yet.
 * Registration (7): the RSA tail has no length prefix, so it is kept raw
   right after the fixed demographics prefix. The demographics version tails
   are decoded for opcode 15 only.

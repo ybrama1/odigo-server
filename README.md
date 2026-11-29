@@ -10,6 +10,7 @@ Status). No dependencies (Python 3.10+).
 
 | Stage | What | State |
 |---|---|---|
+| 0 | AuthRequest answered with the server RSA key (the client sends this first) | done; first real-client log fixed this |
 | 1 | Register, log in, keep-alive, user storage | done, untested against the real client |
 | 2 | Presence and friend list (add/remove, online state, pushes) | done, untested against the real client |
 | 3 | Instant messages between two clients, ACKs, offline messages | done, untested against the real client |
@@ -60,11 +61,12 @@ odigo_server/
   server.py      accept clients, detect transport, call the handlers
   handlers.py    what the server does with each request (one method each)
   store.py       SQLite users
-  responses.py   server -> client layouts, encoder, framing
-  transport.py   persistent-TCP and HTTP framing, fragments, zlib
+  responses.py   server -> client layouts and message builders
+  transport.py   persistent-TCP and HTTP framing (both ways), fragments, zlib
   header.py      11-byte header
   decode.py      header + body -> Message
-  schema.py      field language + interpreter (70 lines)
+  keys.py        the server RSA key sent in the AuthRequest reply
+  schema.py      field language: reads and writes it
   messages.py    every request, one line each, with binary evidence
   reader.py      wire primitives
   clientconfig.py  patch Config\pen

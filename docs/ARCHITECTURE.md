@@ -1,19 +1,20 @@
 # Architecture
 
-The goal is small: take bytes from a socket and turn each client request
-into an object you can read. The code is split along that path, one file per
-step, and the protocol itself is data.
+The goal is small: take bytes from a socket, turn each client request into
+an object, act on it, and write the answer back. The code follows that path,
+one file per step, and the protocol itself is data.
 
 ```
-socket -> server.py     accept, detect transport, log, call the handlers
-       -> handlers.py   one on_<Message> method each; store.py keeps users
-          responses.py  reply layouts, encoder, framing back to the client
-       -> transport.py  frames / HTTP POST -> message buffer; fragments; zlib
-       -> header.py     the 11-byte header
-       -> decode.py     header + body -> Message
-          schema.py     the field language and its interpreter
-          messages.py   every request as one line of fields
-          reader.py     big-endian primitives, bounds-checked
+in:   server.py     accept, detect transport, log, call the handlers
+      transport.py  frames / HTTP POST -> message buffer; fragments; zlib
+      header.py     the 11-byte header (parse and pack)
+      decode.py     header + body -> Message
+      messages.py   every request as one line of fields
+      reader.py     big-endian primitives, bounds-checked
+act:  handlers.py   one on_<Message> method each; store.py keeps users
+out:  responses.py  reply layouts and message builders
+      transport.py  framing back to the client
+both: schema.py     the field language: decode_fields reads it, encode_fields writes it
 ```
 
 ## Why these choices
@@ -35,11 +36,14 @@ The peer's version is unknown while decoding, so fields after a `?` are read
 only while bytes remain. Anything a block does not consume is kept
 (`unparsed`), never dropped.
 
-**Responses are data too.** `responses.py` lists each response layout as a
-field string and has one small encoder. Layouts are checked against the
+**One field language, both directions.** `schema.py` reads and writes the
+same strings, and a round-trip test keeps the two in step (it found a real
+bug: `utf` was written in the ANSI code page). `responses.py` lists each
+response layout as a field string. Layouts are checked against the
 client's Decode and Encode functions, not guessed.
 
-**Handlers are methods named after messages.** `Handlers.on_Login` etc.
+**Handlers are methods named after messages.** (Instant messages share one
+method: the part of the name before the colon.) `Handlers.on_Login` etc.
 return the fields of the reply; `Connection.reply` adds the header and the
 transport framing. A request with no method is only logged, so unfinished
 features fail visibly instead of answering wrongly.

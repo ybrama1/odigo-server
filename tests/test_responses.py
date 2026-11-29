@@ -1,6 +1,6 @@
 import unittest
 
-from odigo_server import responses
+from odigo_server import responses, transport
 from odigo_server.decode import decode_message
 from odigo_server.header import Header
 from tests.wire import *
@@ -26,7 +26,7 @@ class TestEncoding(unittest.TestCase):
         self.assertEqual(got, want)
 
     def test_registration_response(self):
-        got = responses.reply(request(7), registration_id=3, user_id=4, status=1)
+        got = responses.reply(request(7), 1, registration_id=3, user_id=4, status=1)
         self.assertEqual(got, header(135, seq=1, total=1) + u32(77) + u64(3) + u64(4) + u8(1))
 
     def test_keepalive_response(self):
@@ -34,6 +34,6 @@ class TestEncoding(unittest.TestCase):
                          header(155, msg_id=2, seq=1, total=1) + u32(77) + u32(0) + u32(5))
 
     def test_framing(self):
-        self.assertEqual(responses.persistent_frame(b"abc"), b"\x4f" + u16(0) + u16(3) + b"abc")
-        self.assertEqual(responses.http_reply(b"abc"),
+        self.assertEqual(transport.persistent_frame(b"abc"), b"\x4f" + u16(0) + u16(3) + b"abc")
+        self.assertEqual(transport.http_reply(b"abc"),
                          b"HTTP/1.0 200 OK\r\nContent-length: 3\r\n\r\nabc")

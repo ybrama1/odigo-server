@@ -27,3 +27,10 @@
 The server answers only the requests that `handlers.py` implements; any
 other request is logged and left unanswered, so the client may retry or
 time out on it. Send the log (`-v`) to see which one.
+
+## First real-client log (what it showed)
+
+The client connected to port 2562 and sent AuthRequest (opcode 36) every
+10 s, four times, then closed. The server had no reply for it, so the client
+never sent Registration. The captured request is `REAL_AUTH_REQUEST` in
+`tests/test_handlers.py`. Fixed by answering with the server RSA key.

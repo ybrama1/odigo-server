@@ -42,6 +42,20 @@ class TestStore(unittest.TestCase):
         self.assertFalse(store.check_password(999, b"x"))
 
 
+# Captured from the real client (opcode 36, msg_id 0x6b41), see docs/TROUBLESHOOTING.md
+REAL_AUTH_REQUEST = bytes.fromhex(
+    "00 24 43 00 00 6b 41 00 01 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 c5 2d 97 3d 1a aa 90 bb 4f b6 6d a3 5b f1 38 c6 04 15 02")
+
+
+def encrypt_like_the_client(public_blob, secret):
+    """PKCS#1 v1.5 type 2 with the public key, as CCryptoRsa::EncryptPublicImpl does."""
+    exponent = int.from_bytes(public_blob[2:130], "big")
+    modulus = int.from_bytes(public_blob[130:], "big")
+    padding = bytes(range(1, 128 - 3 - len(secret) + 1))
+    block = b"\0\2" + padding + b"\0" + secret
+    return pow(int.from_bytes(block, "big"), exponent, modulus).to_bytes(128, "big")
+
+
 class Client:
     """A bare-bones client over a real socket, decoding answers by hand."""
 
@@ -88,7 +102,7 @@ class TestServer(unittest.TestCase):
     """Real sockets against the real handlers."""
 
     def setUp(self):
-        handlers = Handlers(Store())
+        self.handlers = handlers = Handlers(Store())
         self.server = OdigoServer(("127.0.0.1", 0), handlers, on_disconnect=handlers.disconnect)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
@@ -106,6 +120,17 @@ class TestServer(unittest.TestCase):
 
         opcode, body = c.call(message(27, u64(user_id) + u16(7) + u64(0) + u32(0) * 3, msg_id=3))
         self.assertEqual((opcode, body), (155, u32(3) + u32(0) * 2))
+
+    def test_auth_request_is_answered_with_a_key_that_decrypts_what_the_client_sends(self):
+        client = Client(self)
+        opcode, body = client.call(REAL_AUTH_REQUEST)
+        self.assertEqual(opcode, 164)
+        response_to, challenge, length = struct.unpack(">IBH", body[:7])
+        self.assertEqual((response_to, challenge, length), (0x6B41, 2, 258))
+        key = body[7:]
+        self.assertEqual(key[:2], b"\x04\x00")  # 1024 bits
+        secret = b"Rsecret"
+        self.assertEqual(self.handlers.key.decrypt(encrypt_like_the_client(key, secret)), secret)
 
     def test_wrong_password_is_refused(self):
         c = Client(self)

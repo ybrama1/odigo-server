@@ -4,18 +4,21 @@
 `on_<Name>` method is passed to `fallback` (e.g. a printer) and not answered.
 """
 
+import logging
 import time
 
-from . import responses
+from . import keys, responses
 from .store import Store
 
-STATUS_OK, STATUS_REFUSED = 1, 2  # login: only 1 is known; other codes go raw to the UI [V]
+log = logging.getLogger(__name__)
+STATUS_OK, STATUS_REFUSED = 1, 2  # login/registration: only 1 is known; other codes go raw to the UI [V]
 CRUD_CREATE, CRUD_DELETE = 0, 1   # [V CNwCrudFriendMessage::m_kACTION_*]
 
 
 class Handlers:
     def __init__(self, store: Store, fallback=None) -> None:
         self.store, self.fallback = store, fallback
+        self.key = store.server_key()
         self.online: dict[int, object] = {}  # user_id -> Connection, across all ports
 
     def __call__(self, message, conn) -> None:
@@ -28,10 +31,17 @@ class Handlers:
                 conn.reply(message, **fields)
 
     # -- accounts ---------------------------------------------------------
+    def on_AuthRequest(self, m, conn) -> dict:
+        return dict(challenge_type=m.f_b1, key=self.key.public_blob())
+
     def on_Registration(self, m, conn) -> dict:
+        try:  # what the client encrypted with our key; its meaning is not known yet [I]
+            log.debug("registration secret: %r", self.key.decrypt(m.rsa_tail[-keys.SIZE:]))
+        except ValueError:
+            log.debug("registration has no encrypted secret we can read")
         user_id = self.store.add_user(m.password, m.demographics["first_name"],
                                       m.demographics["last_name"])
-        return dict(status=responses.STATUS_OK, registration_id=user_id, user_id=user_id)
+        return dict(status=STATUS_OK, registration_id=user_id, user_id=user_id)
 
     def on_Login(self, m, conn) -> dict:
         if not self.store.check_password(m.user_id, m.password):

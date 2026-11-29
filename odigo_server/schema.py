@@ -1,7 +1,8 @@
 """A tiny field language, and the interpreter that decodes it.
 
-Every Odigo request is a flat list of fields in wire order, so each message
-is described by one string instead of one class:
+Every Odigo message is a flat list of fields in wire order, so each one is
+described by one string instead of one class, which `decode_fields` reads and
+`encode_fields` writes:
 
     "user_id:u64 brand_id:u16 ids:[u64] note:str8"
 
@@ -20,9 +21,10 @@ is not known while decoding, so tails are read in wire order while data is
 left. Whatever a block does not use is kept as `<name>_unparsed`.
 """
 
+import struct
 from typing import Callable
 
-from .reader import Reader
+from .reader import DEFAULT_CHARSET, Reader
 
 STRUCTS: dict[str, str] = {}
 CUSTOM: dict[str, Callable[[Reader, dict], object]] = {}
@@ -69,3 +71,31 @@ def _read_struct(struct_name: str, size: str, r: Reader, fields: dict, name: str
     if block.remaining:
         fields[name + "_unparsed"] = block.rest()
     return out
+
+
+# ---- the other direction: values -> bytes (used for server replies) ------
+_FIXED = {"u8": ">B", "u16": ">H", "u32": ">I", "u64": ">Q", "boolean": ">?"}
+
+
+def encode_fields(spec: str, values: dict, charset: str = DEFAULT_CHARSET) -> bytes:
+    """Write `values` in the order of `spec`. A missing value is zero / empty.
+    Only what replies need: fixed-size types, length-prefixed strings,
+    lists and inline structs."""
+    return b"".join(_write(token.partition(":")[2], values.get(token.partition(":")[0]), charset)
+                    for token in spec.split())
+
+
+def _write(type_: str, value, charset: str) -> bytes:
+    if type_ in _FIXED:
+        return struct.pack(_FIXED[type_], value or 0)
+    if type_.startswith("["):  # [T] = u16 count, [T]8 = u8 count, then the items
+        item, _, count_type = type_[1:].partition("]")
+        items = value or []
+        return (struct.pack(">B" if count_type else ">H", len(items))
+                + b"".join(_write(item, v, charset) for v in items))
+    if type_.startswith("{"):  # a struct from STRUCTS, given as a dict
+        return encode_fields(STRUCTS[type_[1:-1]], value or {}, charset)
+    data = value or b""  # str8 / str16 / utf / blob8 / blob16: a length, then the bytes
+    if isinstance(data, str):
+        data = data.encode("utf-8" if type_ == "utf" else charset)
+    return struct.pack(">H" if type_.endswith("16") or type_ == "utf" else ">B", len(data)) + data
