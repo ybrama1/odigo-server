@@ -13,7 +13,7 @@ Status). No dependencies (Python 3.10+).
 | 1 | Register, log in, keep-alive, user storage | done, untested against the real client |
 | 2 | Presence and friend list (add/remove, online state, pushes) | done, untested against the real client |
 | 3 | Instant messages between two clients, ACKs, offline messages | done, untested against the real client |
-| 4 | User details and search | planned |
+| 4 | User details (GetUser, GetUserNetDetails); search not done | done, untested against the real client |
 
 ## Run
 

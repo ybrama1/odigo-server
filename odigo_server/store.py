@@ -29,6 +29,12 @@ class Store:
                         (FIRST_USER_ID, password, first_name, last_name))
         return cur.lastrowid
 
+    def get_user(self, user_id: int) -> tuple[str, str] | None:
+        """(first_name, last_name), or None if there is no such user."""
+        row = self._run("SELECT first_name, last_name FROM users WHERE user_id = ?",
+                        (user_id,)).fetchone()
+        return tuple(row) if row else None
+
     def check_password(self, user_id: int, password: bytes) -> bool:
         row = self._run("SELECT password FROM users WHERE user_id = ?", (user_id,)).fetchone()
         return row is not None and row[0] == password

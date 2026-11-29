@@ -83,6 +83,18 @@ class Handlers:
                 self.online[watcher].push(
                     lambda msg_id: responses.push_friends(msg_id, [note]))
 
+    # -- user details -----------------------------------------------------
+    def on_GetUser(self, m, conn) -> dict:
+        user = self.store.get_user(m.target_user_id)
+        if not user:
+            return dict(_empty=True)
+        return dict(user_id=m.target_user_id, nickname=user[0] or str(m.target_user_id),
+                    online=m.target_user_id in self.online)
+
+    def on_GetUserNetDetails(self, m, conn) -> dict:
+        """How to reach a user. We send no address, so clients have to go through us [I]."""
+        return dict(online=m.user_id in self.online)
+
     # -- messaging --------------------------------------------------------
     def on_InstantMessage(self, m, conn) -> None:
         """Every instant-message kind (text, chat request, add-friend...) is

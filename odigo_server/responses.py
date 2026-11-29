@@ -34,6 +34,19 @@ RESPONSES: dict[int, tuple[str, str]] = {
     # [V CNwFriendNotifications Encode 0x10014a60 / Decode 0x10014b80]
     # [V Decode 0x100080a0] one stored offline message; `message` is the blob the sender gave us
     32: ("GetOfflineResponse", "offline_sequence:u32 sending_time:u32 message:blob16"),
+    # [V CChatPartnerDetails::Decode 0x10019070] one user's profile. An empty body
+    # (reply with `_empty`) means "no such user" [V 0x1000f1c0]. The record has
+    # optional version tails after behind_firewall; we leave them out.
+    25: ("GetUserResponse",
+         "user_id:u64 ip:u32 port:u16 nickname:str8 url:str8 pict_ind:u16 age:u8 age_range:u8 "
+         "gender:u8 languages:blob8 occupation:u8 zodiac:u8 family_status:u8 origin:u64 "
+         "occupation2:u8 zodiac2:u8 user_level:u8 match_score:u8 found_in_page:boolean "
+         "sort_type:boolean has_free_text:boolean note:utf user_away:boolean interests:[u64]8 "
+         "show_id:boolean online:boolean odigo_version:u16 flag:boolean behind_firewall:boolean"),
+    # [V Decode 0x1000eb50] how to reach a user; the last fields are read only while bytes remain
+    31: ("GetUserNetDetailsResponse",
+         "ip:u32 port:u16 online:boolean behind_firewall:boolean using_tcp:boolean flag:boolean "
+         "user_status:u8 tcp_p2p_port:u16 odigo_version:u16 published_devices:u8"),
     22: ("CheckBuddiesResponse", "reserved:u16 sequence:u8 notifications:[{Notification}]"),
     29: ("FriendsNotification", "server_time:u32 users:[{FriendState}]8"),  # [V 0x1000afc0]
     45: ("CrudFriendResponse", "reserved:u16 notification:{Notification}"),  # [V 0x1000a4b0]
@@ -66,7 +79,7 @@ def _encode(type_: str, value, charset: str) -> bytes:
         return encode_fields(STRUCTS[type_[1:-1]], value or {}, charset)
     data = value or b""  # str16 / blob16 / blob8: a length, then the bytes
     data = data.encode(charset) if isinstance(data, str) else data
-    return struct.pack(">H" if type_.endswith("16") else ">B", len(data)) + data
+    return struct.pack(">H" if type_.endswith("16") or type_ == "utf" else ">B", len(data)) + data
 
 
 def notification(user_id: int, online: bool = False) -> dict:
@@ -82,8 +95,8 @@ def _message(opcode: int, msg_id: int, response_to: int, spec: str, fields: dict
 def reply(request, msg_id: int = 1, **fields) -> bytes:
     """The message buffer answering `request` (a decoded Message)."""
     opcode = request.header.opcode
-    return _message(opcode + RESPONSE_OFFSET, msg_id, request.header.msg_id,
-                    RESPONSES[opcode][1], fields)
+    spec = "" if fields.get("_empty") else RESPONSES[opcode][1]
+    return _message(opcode + RESPONSE_OFFSET, msg_id, request.header.msg_id, spec, fields)
 
 
 def ack(request, msg_id: int) -> bytes:

@@ -9,6 +9,13 @@ from odigo_server.store import Store
 from tests.test_decode import instant
 from tests.wire import *
 
+def profile(user_id, nickname, online):
+    """Expected wire bytes of a GetUser answer, in the client's Decode order."""
+    return (u64(user_id) + u32(0) + u16(0) + str8(nickname) + str8("") + u16(0) + u8(0) * 3
+            + u8(0) + u8(0) * 3 + u64(0) + u8(0) * 4 + flag(0) * 3 + u16(0) + flag(0) + u8(0)
+            + flag(0) + flag(online) + u16(0) + flag(0) * 2)
+
+
 DEMOGRAPHICS = (str8("Dana") + str8("Levi") + u8(30) + u8(0) + u8(0) + u8(0) + u8(2) + u64(0)
                 + u8(0) * 3 + u16(0) + u8(0) + blob16(b"") + flag(0) * 3 + str16("") + flag(0) + u16(0))
 
@@ -157,3 +164,17 @@ class TestServer(unittest.TestCase):
         self.assertEqual(b.call(message(32, upd(b_id) + u32(1), msg_id=11)),
                          (160, u32(11) + u32(1) + u32(1234) + blob16(b"hi")))
         self.assertEqual(b.call(keepalive(1, 12)), (155, u32(12) + u32(0) * 2))
+
+    def test_get_user(self):
+        a, b = Client(self), Client(self)
+        a_id, b_id = a.register(), b.register()  # both named "Dana" by the registration helper
+        b.login(b_id)
+        ask = lambda target, id_: message(25, u64(a_id) + u16(7) + u64(target) + flag(0), msg_id=id_)
+        self.assertEqual(a.call(ask(b_id, 20)), (153, u32(20) + profile(b_id, "Dana", 1)))
+        self.assertEqual(a.call(ask(999, 21)), (153, u32(21)))  # no such user: empty body
+
+    def test_net_details_says_whether_the_user_is_online(self):
+        a = Client(self)
+        a_id = a.register()
+        opcode, body = a.call(message(31, u64(a_id) + u16(7), msg_id=22))
+        self.assertEqual((opcode, body[:4], body[10:12]), (159, u32(22), b"\x00\x00"))

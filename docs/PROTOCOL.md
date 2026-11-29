@@ -168,6 +168,17 @@ target if online and the sender gets an ACK; SendOffline (33) stores the blob
 and is ACKed; the recipient finds it through KeepAlive and fetches it with
 GetOffline. That the client wants these ACKs, and what opcode they carry, is [I].
 
+* GetUserResponse (153) [V CChatPartnerDetails::Decode 0x10019070]: the profile
+  record (user_id, ip, port, nickname, url, picture, age, gender, languages,
+  ..., note, interests, show_id, online, version, behind_firewall) followed by
+  optional version tails, which we omit. An empty body means "no such user"
+  [V 0x1000f1c0]. Nickname is the registration first name [I].
+* GetUserNetDetailsResponse (159) [V Decode 0x1000eb50]: ip u32, port u16,
+  online, behind_firewall, using_tcp, a flag, status u8, tcp_p2p_port u16,
+  version u16, devices u8. The request has no target field, so we answer for
+  its user_id [I], with no address.
+* Not done: ChatPartnersQuery (11, search): its response layout is not verified.
+
 ACK from the server [V Decode 0x1002ab00]: response_to_id u32, then one u32.
 Not yet implemented: the other responses; their layouts get checked against
 the response class Encode before use. Login failure code 2 and the
