@@ -9,6 +9,7 @@ connects but sends nothing usable is visible.
 
 import logging
 import socketserver
+import threading
 from typing import Callable
 
 from . import responses, transport
@@ -30,6 +31,7 @@ class Connection(socketserver.StreamRequestHandler):
         self.transport: str | None = None
         self.reassembler = transport.Reassembler()
         self.next_msg_id = 0
+        self.write_lock = threading.Lock()  # other connections push to us
         self.user_id: int | None = None  # set by Login
 
     def handle(self) -> None:
@@ -73,14 +75,25 @@ class Connection(socketserver.StreamRequestHandler):
     def send(self, buffer: bytes) -> None:
         """Send one message buffer back, framed for the transport the client used."""
         wrap = responses.http_reply if self.transport == "HTTP tunnel" else responses.persistent_frame
-        self.wfile.write(wrap(buffer))
-        self.wfile.flush()
+        with self.write_lock:
+            self.wfile.write(wrap(buffer))
+            self.wfile.flush()
         log.info("[%s] sent %d bytes", self.peer, len(buffer))
 
     def reply(self, request: Message, **fields) -> None:
         """Answer `request` with its response message (see responses.RESPONSES)."""
         self.next_msg_id += 1
         self.send(responses.reply(request, self.next_msg_id, **fields))
+
+    def push(self, make: Callable[[int], bytes]) -> None:
+        """Send an unsolicited message; `make` builds it from a fresh msg_id."""
+        self.next_msg_id += 1
+        self.send(make(self.next_msg_id))
+
+    def finish(self) -> None:
+        if self.user_id is not None and self.server.on_disconnect:
+            self.server.on_disconnect(self)
+        super().finish()
 
     def _fail(self, exc: OdigoError, what: str) -> None:
         log.warning("[%s] %s: %s", self.peer, what, exc)
@@ -103,7 +116,9 @@ class OdigoServer(socketserver.ThreadingTCPServer):
         address: tuple[str, int],
         on_message: Callable[[Message, Connection], None],
         on_error: Callable[[Exception, Connection], None] | None = None,
+        on_disconnect: Callable[[Connection], None] | None = None,
         charset: str = DEFAULT_CHARSET,
     ) -> None:
         super().__init__(address, Connection)
-        self.on_message, self.on_error, self.charset = on_message, on_error, charset
+        self.on_message, self.on_error, self.on_disconnect = on_message, on_error, on_disconnect
+        self.charset = charset

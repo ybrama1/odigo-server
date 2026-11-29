@@ -1,6 +1,6 @@
 """What the server does with each request: one method per message name.
 
-`Handlers` is the `on_message` callback of `OdigoServer`. A request without a
+`Handlers` is the `on_message` callback of `OdigoServer`. A request without an
 `on_<Name>` method is passed to `fallback` (e.g. a printer) and not answered.
 """
 
@@ -10,11 +10,13 @@ from . import responses
 from .store import Store
 
 STATUS_OK, STATUS_REFUSED = 1, 2  # login: only 1 is known; other codes go raw to the UI [V]
+CRUD_CREATE, CRUD_DELETE = 0, 1   # [V CNwCrudFriendMessage::m_kACTION_*]
 
 
 class Handlers:
     def __init__(self, store: Store, fallback=None) -> None:
         self.store, self.fallback = store, fallback
+        self.online: dict[int, object] = {}  # user_id -> Connection, across all ports
 
     def __call__(self, message, conn) -> None:
         if self.fallback:
@@ -25,6 +27,7 @@ class Handlers:
             if fields is not None:
                 conn.reply(message, **fields)
 
+    # -- accounts ---------------------------------------------------------
     def on_Registration(self, m, conn) -> dict:
         user_id = self.store.add_user(m.password, m.demographics["first_name"],
                                       m.demographics["last_name"])
@@ -34,10 +37,46 @@ class Handlers:
         if not self.store.check_password(m.user_id, m.password):
             return dict(status=STATUS_REFUSED)
         conn.user_id = m.user_id
+        self.online[m.user_id] = conn
+        self._announce(m.user_id, online=True)
         return dict(status=STATUS_OK, server_time=int(time.time()), registration_id=m.user_id)
+
+    def on_Logout(self, m, conn) -> None:
+        self.disconnect(conn)
+
+    def disconnect(self, conn) -> None:
+        """Logout or lost connection: the user goes offline and friends are told."""
+        user_id, conn.user_id = conn.user_id, None
+        if self.online.get(user_id) is conn:
+            del self.online[user_id]
+            self._announce(user_id, online=False)
 
     def on_KeepAlive(self, m, conn) -> dict:
         return {}
 
-    def on_Logout(self, m, conn) -> None:
-        conn.user_id = None
+    # -- friends and presence ---------------------------------------------
+    def on_FriendList(self, m, conn) -> dict:
+        self.store.set_friends(m.user_id, m.friend_ids)
+        users = [dict(user_id=f, status=int(f in self.online)) for f in m.friend_ids]
+        return dict(server_time=int(time.time()), users=users)
+
+    def on_CheckBuddies(self, m, conn) -> dict:
+        return dict(sequence=m.f_b1, notifications=[self._note(m.buddy_id)])
+
+    def on_CrudFriend(self, m, conn) -> dict:
+        if m.action == CRUD_CREATE:
+            self.store.add_friend(m.user_id, m.friend_id)
+        elif m.action == CRUD_DELETE:
+            self.store.remove_friend(m.user_id, m.friend_id)
+        return dict(notification=self._note(m.friend_id))
+
+    def _note(self, user_id: int) -> dict:
+        return responses.notification(user_id, online=user_id in self.online)
+
+    def _announce(self, user_id: int, online: bool) -> None:
+        """Push `user_id`'s new state to every online user who has them as a friend."""
+        note = responses.notification(user_id, online)
+        for watcher in self.store.watchers(user_id):
+            if watcher in self.online:
+                self.online[watcher].push(
+                    lambda msg_id: responses.push_friends(msg_id, [note]))

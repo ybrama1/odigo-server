@@ -36,7 +36,8 @@ def main(argv=None) -> int:
     for port in args.port or DEFAULT_PORTS:
         try:
             servers.append(OdigoServer((args.host, port), handlers,
-                                       lambda exc, conn: print(f"[{conn.peer}] error: {exc}")))
+                                       lambda exc, conn: print(f"[{conn.peer}] error: {exc}"),
+                                       handlers.disconnect))
         except OSError as exc:
             print(f"cannot listen on {args.host}:{port}: {exc}")
     for server in servers:

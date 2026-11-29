@@ -44,8 +44,14 @@ return the fields of the reply; `Connection.reply` adds the header and the
 transport framing. A request with no method is only logged, so unfinished
 features fail visibly instead of answering wrongly.
 
+**Presence lives in memory, friends on disk.** `Handlers.online` maps user id
+to its connection (one map for both ports). When someone logs in or their
+connection ends, `_announce` pushes a notification to every online user who
+has them as a friend. Connections lock their writes because other
+connections push to them.
+
 **Storage is one SQLite file.** `store.py` keeps users (id, password,
-names). Standard library only, readable with any SQLite tool.
+names) and friend pairs. Standard library only, readable with any SQLite tool.
 
 **One listener, two transports.** The client picks persistent TCP or an
 HTTP tunnel by user preference, so `Connection` looks at the first byte

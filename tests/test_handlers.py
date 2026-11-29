@@ -34,41 +34,98 @@ class TestStore(unittest.TestCase):
         self.assertFalse(store.check_password(999, b"x"))
 
 
+class Client:
+    """A bare-bones client over a real socket, decoding answers by hand."""
+
+    def __init__(self, test):
+        self.sock = socket.create_connection(test.server.server_address, timeout=5)
+        test.addCleanup(self.sock.close)
+        self.stream, self.test = self.sock.makefile("rb"), test
+
+    def close(self):
+        self.stream.close()
+        self.sock.close()
+
+    def read(self):
+        """The next message from the server -> (opcode, body)."""
+        magic, extra, length = struct.unpack(">BHH", self.stream.read(5))
+        self.test.assertEqual((magic, extra), (0x4F, 0))
+        answer = self.stream.read(length)
+        opcode, type_, _, seq, total = struct.unpack(">HBIHH", answer[:11])
+        self.test.assertEqual((type_, seq, total), (0x43, 1, 1))
+        return opcode, answer[11:]
+
+    def call(self, buffer):
+        self.sock.sendall(persistent_frame(buffer))
+        return self.read()
+
+    def register(self, password=b"pw"):
+        _, body = self.call(registration(password))
+        return struct.unpack(">QQB", body[4:])[1]
+
+    def login(self, user_id, password=b"pw"):
+        return self.call(login(user_id, password))
+
+
+def note(user_id, online):
+    """Expected wire bytes of one friend notification record."""
+    return u8(22) + u64(user_id) + u8(online) + u32(0) + u16(0) * 3 + u8(0) * 3
+
+
 class TestServer(unittest.TestCase):
-    """A real socket against the real handlers, answers decoded by hand."""
+    """Real sockets against the real handlers."""
 
     def setUp(self):
-        self.server = OdigoServer(("127.0.0.1", 0), Handlers(Store()))
+        handlers = Handlers(Store())
+        self.server = OdigoServer(("127.0.0.1", 0), handlers, on_disconnect=handlers.disconnect)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
-        self.sock = socket.create_connection(self.server.server_address, timeout=5)
-        self.addCleanup(self.sock.close)
-        self.stream = self.sock.makefile("rb")
-
-    def call(self, buffer):
-        """Send one persistent frame; return (opcode, body) of the answer."""
-        self.sock.sendall(persistent_frame(buffer))
-        magic, extra, length = struct.unpack(">BHH", self.stream.read(5))
-        self.assertEqual((magic, extra), (0x4F, 0))
-        answer = self.stream.read(length)
-        opcode, type_, _, seq, total = struct.unpack(">HBIHH", answer[:11])
-        self.assertEqual((type_, seq, total), (0x43, 1, 1))
-        return opcode, answer[11:]
 
     def test_register_then_login_then_keepalive(self):
-        opcode, body = self.call(registration(b"pw"))
+        c = Client(self)
+        opcode, body = c.call(registration(b"pw"))
         reg_id, user_id, status = struct.unpack(">QQB", body[4:])
         self.assertEqual((opcode, body[:4], status, reg_id, user_id),
                          (135, u32(1), 1, 100000, 100000))
 
-        opcode, body = self.call(login(user_id, b"pw"))
-        self.assertEqual((opcode, body[:4], body[4]), (133, u32(2), 1))
+        opcode, body = c.login(user_id)
+        self.assertEqual((opcode, body[4]), (133, 1))
 
-        opcode, body = self.call(message(27, u64(user_id) + u16(7) + u64(0) + u32(0) * 3, msg_id=3))
+        opcode, body = c.call(message(27, u64(user_id) + u16(7) + u64(0) + u32(0) * 3, msg_id=3))
         self.assertEqual((opcode, body), (155, u32(3) + u32(0) * 2))
 
     def test_wrong_password_is_refused(self):
-        _, body = self.call(registration(b"pw"))
-        _, body = self.call(login(100000, b"nope"))
-        self.assertEqual(body[4], 2)
+        c = Client(self)
+        user_id = c.register()
+        self.assertEqual(c.login(user_id, b"nope")[1][4], 2)
+
+    def test_friends_see_each_other_come_and_go(self):
+        a, b = Client(self), Client(self)
+        a_id, b_id = a.register(), b.register()
+        b.login(b_id)
+        # B lists A as a friend; A is offline
+        opcode, body = b.call(message(29, u64(b_id) + u16(7) + u64(0) + u16(1) + u64(a_id), msg_id=5))
+        self.assertEqual(opcode, 157)
+        self.assertEqual(body[8:], u8(1) + u64(a_id) + u8(0) + u32(0) + u16(0) + flag(0) * 2)
+        # A logs in: B gets a push saying A is online
+        a.login(a_id)
+        opcode, body = b.read()
+        self.assertEqual((opcode, body), (177, u32(0) + u16(0) + u8(0) + u16(1) + note(a_id, 1)))
+        # A hangs up: B is told
+        a.close()
+        opcode, body = b.read()
+        self.assertEqual((opcode, body[-23:]), (177, note(a_id, 0)))
+
+    def test_check_buddy_and_add_friend(self):
+        a, b = Client(self), Client(self)
+        a_id, b_id = a.register(), b.register()
+        b.login(b_id)
+        opcode, body = a.call(message(22, u64(a_id) + u16(7) + u8(9) + u64(b_id), msg_id=4))
+        self.assertEqual((opcode, body), (150, u32(4) + u16(0) + u8(9) + u16(1) + note(b_id, 1)))
+        a.login(a_id)
+        add = u64(a_id) + u16(7) + u64(0) + u16(0) + u8(0) + u64(b_id) + u8(0) + u8(0) + str16("") + u8(0)
+        opcode, body = a.call(message(45, add, msg_id=6))
+        self.assertEqual((opcode, body), (173, u32(6) + u16(0) + note(b_id, 1)))
+        b.close()  # A now has B as a friend, so A is told
+        self.assertEqual(a.read()[1][-23:], note(b_id, 0))

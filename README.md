@@ -11,7 +11,7 @@ Status). No dependencies (Python 3.10+).
 | Stage | What | State |
 |---|---|---|
 | 1 | Register, log in, keep-alive, user storage | done, untested against the real client |
-| 2 | Presence and friend list | planned |
+| 2 | Presence and friend list (add/remove, online state, pushes) | done, untested against the real client |
 | 3 | Chat between two clients, offline messages | planned |
 | 4 | User details and search | planned |
 

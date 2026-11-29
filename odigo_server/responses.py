@@ -9,7 +9,6 @@ of `reply()` is sent as zero / empty.
 
 import struct
 
-from .header import SIZE
 from .reader import DEFAULT_CHARSET
 
 STATUS_OK = 1  # success code of the login and registration responses [V]
@@ -28,33 +27,64 @@ RESPONSES: dict[int, tuple[str, str]] = {
     7: ("RegistrationResponse", "registration_id:u64 user_id:u64 status:u8"),
     # [V Decode 0x100036b0] the offline-message sequence range waiting for the user [I]
     27: ("KeepAliveResponse", "first_offline:u32 last_offline:u32"),
+    # Friend presence. A notification is one user's state; `length` is the record
+    # size without itself (22) so the client can skip unknown extensions.
+    # [V CNwFriendNotifications Encode 0x10014a60 / Decode 0x10014b80]
+    22: ("CheckBuddiesResponse", "reserved:u16 sequence:u8 notifications:[{Notification}]"),
+    29: ("FriendsNotification", "server_time:u32 users:[{FriendState}]8"),  # [V 0x1000afc0]
+    45: ("CrudFriendResponse", "reserved:u16 notification:{Notification}"),  # [V 0x1000a4b0]
+}
+PUSH_FRIENDS = 177  # unsolicited CheckBuddiesResponse layout [V same Encode 0x100090e0]
+STRUCTS = {
+    "Notification": "length:u8 user_id:u64 connection_status:u8 ip:u32 udp_port:u16 "
+                    "tcp_port:u16 client_version:u16 connection_details:u8 user_status:u8 "
+                    "published_devices:u8",
+    "FriendState": "user_id:u64 status:u8 ip:u32 port:u16 flag1:boolean flag2:boolean",
 }
 
 _FIXED = {"u8": ">B", "u16": ">H", "u32": ">I", "u64": ">Q", "boolean": ">?"}
 
 
 def encode_fields(spec: str, values: dict, charset: str = DEFAULT_CHARSET) -> bytes:
-    out = b""
-    for token in spec.split():
-        name, _, type_ = token.partition(":")
-        value = values.get(name)
-        if type_ in _FIXED:
-            out += struct.pack(_FIXED[type_], value or 0)
-        else:  # str16 / blob8: a length, then the bytes
-            data = (value or b"")
-            data = data.encode(charset) if isinstance(data, str) else data
-            out += struct.pack(">H" if type_ == "str16" else ">B", len(data)) + data
-    return out
+    return b"".join(_encode(token.partition(":")[2], values.get(token.partition(":")[0]), charset)
+                    for token in spec.split())
+
+
+def _encode(type_: str, value, charset: str) -> bytes:
+    if type_ in _FIXED:
+        return struct.pack(_FIXED[type_], value or 0)
+    if type_.startswith("["):  # [T] = u16 count, [T]8 = u8 count, then the items
+        item, _, count = type_[1:].partition("]")
+        items = value or []
+        return (struct.pack(">B" if count else ">H", len(items))
+                + b"".join(_encode(item, v, charset) for v in items))
+    if type_.startswith("{"):  # a struct from STRUCTS, given as a dict
+        return encode_fields(STRUCTS[type_[1:-1]], value or {}, charset)
+    data = value or b""  # str16 / blob8: a length, then the bytes
+    data = data.encode(charset) if isinstance(data, str) else data
+    return struct.pack(">H" if type_ == "str16" else ">B", len(data)) + data
+
+
+def notification(user_id: int, online: bool = False) -> dict:
+    """One user's presence record. Which connection_status value means online is [I]."""
+    return dict(length=22, user_id=user_id, connection_status=int(online))
+
+
+def _message(opcode: int, msg_id: int, response_to: int, spec: str, fields: dict) -> bytes:
+    head = struct.pack(">HBIHH", opcode, 0x43, msg_id, 1, 1)
+    return head + struct.pack(">I", response_to) + encode_fields(spec, fields)
 
 
 def reply(request, msg_id: int = 1, **fields) -> bytes:
     """The message buffer answering `request` (a decoded Message)."""
-    name, spec = RESPONSES[request.header.opcode]
-    opcode = request.header.opcode + RESPONSE_OFFSET
-    head = struct.pack(">HBIHH", opcode, 0x43, msg_id, 1, 1)
-    body = struct.pack(">I", request.header.msg_id) + encode_fields(spec, fields)
-    assert len(head) == SIZE
-    return head + body
+    opcode = request.header.opcode
+    return _message(opcode + RESPONSE_OFFSET, msg_id, request.header.msg_id,
+                    RESPONSES[opcode][1], fields)
+
+
+def push_friends(msg_id: int, notifications: list) -> bytes:
+    """Unsolicited presence update (opcode 177)."""
+    return _message(PUSH_FRIENDS, msg_id, 0, RESPONSES[22][1], dict(notifications=notifications))
 
 
 def persistent_frame(buffer: bytes) -> bytes:

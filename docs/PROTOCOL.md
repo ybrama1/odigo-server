@@ -145,6 +145,18 @@ the client discards the extra bytes [V PersistentListener 0x10004a80], so we
 send 0. (The client's own frames carry the constant 1 there with no extra
 bytes [V SendData 0x100046c0], so the receive side is unchanged.) HTTP tunnel:
 `HTTP/1.0 200 OK`, a `Content-length`, a blank line, the message [V 0x10005280].
+* FriendNotification record [V Encode 0x10014a60, Decode 0x10014b80]: length u8
+  (22, the rest of the record; the client skips what it does not know),
+  user_id u64, connection_status u8, ip u32, udp_port u16, tcp_port u16,
+  client_version u16, connection_details u8, user_status u8, published_devices u8.
+  Which connection_status value means "online" is not established; we send 1 [I].
+* CheckBuddiesResponse (150) [V Decode 0x10009270]: u16, sequence u8, u16 count,
+  notifications. Opcode 177 (server push) uses the same class layout.
+* FriendsNotification (157) [V Decode 0x1000afc0]: u32, u8 count, then per user
+  user_id u64, status u8, ip u32, port u16, bool, bool.
+* CrudFriendResponse (173) [V Encode 0x1000a4b0]: u16, one notification.
+* CrudFriend actions [V constants]: create 0, delete 1, update 2.
+
 ACK from the server [V Decode 0x1002ab00]: response_to_id u32, then one u32.
 Not yet implemented: the other responses; their layouts get checked against
 the response class Encode before use. Login failure code 2 and the
