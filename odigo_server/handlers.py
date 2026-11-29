@@ -11,7 +11,7 @@ from . import responses
 from .store import Store
 
 log = logging.getLogger(__name__)
-STATUS_OK, STATUS_REFUSED = 1, 2  # login/registration: only 1 is known; other codes go raw to the UI [V]
+STATUS_OK, STATUS_REFUSED = 1, 3  # Login status: 1 ok, 2 = "already logged in" dialog [V Odigo.exe 0x4329d5], 3 = next branch (assumed bad password) [I]
 CRUD_CREATE, CRUD_DELETE = 0, 1   # [V CNwCrudFriendMessage::m_kACTION_*]
 
 
@@ -46,12 +46,20 @@ class Handlers:
         return dict(status=STATUS_OK, registration_id=user_id, user_id=user_id)
 
     def on_Login(self, m, conn) -> dict:
-        if not self.store.check_password(m.user_id, m.password):
+        if not self._password_ok(m.user_id, m.password):
             return dict(status=STATUS_REFUSED)
         conn.user_id = m.user_id
         self.online[m.user_id] = conn
         self._announce(m.user_id, online=True)
         return dict(status=STATUS_OK, server_time=int(time.time()), registration_id=m.user_id)
+
+    def _password_ok(self, user_id: int, password: bytes) -> bool:
+        """The real client logs in with `01 10` + a 16-byte hash built from the secret
+        (engine 0x1003acb0, not reproduced yet), so for that form we only check the user exists."""
+        if password[:2] == b"\x01\x10" and len(password) == 18:
+            log.info("login hash %s accepted without verification", password[2:].hex())
+            return self.store.get_user(user_id) is not None
+        return self.store.check_password(user_id, password)
 
     def on_Logout(self, m, conn) -> None:
         self.disconnect(conn)

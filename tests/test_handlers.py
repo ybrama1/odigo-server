@@ -155,7 +155,12 @@ class TestServer(unittest.TestCase):
     def test_wrong_password_is_refused(self):
         c = Client(self)
         user_id = c.register()
-        self.assertEqual(c.login(user_id, b"nope")[1][4], 2)
+        self.assertEqual(c.login(user_id, b"nope")[1][4], 3)
+
+    def test_real_client_login_hash_is_accepted_for_known_users(self):
+        c = Client(self)
+        user_id = c.register()
+        self.assertEqual(c.login(user_id, b"\x01\x10" + bytes(16))[1][4], 1)
 
     def test_friends_see_each_other_come_and_go(self):
         a, b = Client(self), Client(self)
