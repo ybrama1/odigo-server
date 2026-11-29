@@ -10,7 +10,7 @@ the user's connection preference, so a server must accept both:
 * HTTP tunnel, port Network.OdigoTcpPort (80). Each message is the body of
   an HTTP/1.0 POST on a long-lived connection. [V SendHttpData 0x10004750]
 
-Then: bit 0x80 of the opcode means the payload is zlib [V OdigoNetProt
+Then: bit 0x8000 of the u16 opcode (bit 7 of the first byte) means the payload is zlib [V OdigoNetProt
 0x1000184b], and a message may be split into up to 20 fragments sharing a
 msg_id [V 0x100017aa]; fragments are joined in seq order [I].
 """

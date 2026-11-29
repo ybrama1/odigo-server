@@ -129,11 +129,23 @@ TEXT_MESSAGE = (
     "more_brand_id:u16 private:blob16")
 
 
+# What a real client puts in its own instant messages [V real log, 22:42:06]; the client
+# renders our messages with these, so an empty font (size 0, no face) is avoided [I].
+CLIENT_VERSION = 0x0415
+REAL_FONT = dict(face="Arial", size=12, color=0x00FFFFFF, back_color=0x00161616, f_20=0x04090409)
+MESSAGE_FROM_CODE = 0x60
+
+
 def text_message(msg_id: int, sender: dict, to_user_id: int, text: str) -> bytes:
     """A plain text message from `sender` (a PartnerDetails dict) to `to_user_id`,
-    as the server would relay a real user's [I: field values the client ignores are zero]."""
-    fields = dict(kind=1, target_user_id=to_user_id, send_to_user_id=to_user_id, text_format=1,
-                  text=text, partner_details=sender, more_brand_id=1)
+    filled like one a real client sent: encryption kind 1, its version, origin
+    user and message id, a real font [V real log; that the client needs them is I].
+    origin_ip/port stay 0: the client reads them only for mediator messages
+    [V OdigoEngineDll 0x10008bf1] and uses the connection's address otherwise."""
+    fields = dict(kind=1, encryption_kind=1, origin_message_id=msg_id, origin_user_id=sender["user_id"],
+                  target_user_id=to_user_id, f_s1=CLIENT_VERSION, text_format=1, text=text,
+                  partner_details=dict(sender, brand_id=CLIENT_VERSION), font=REAL_FONT,
+                  message_from_code=MESSAGE_FROM_CODE, send_to_user_id=to_user_id, more_brand_id=1)
     return Header.new(INSTANT_OPCODE, msg_id).pack() + encode_fields(TEXT_MESSAGE, fields)
 
 

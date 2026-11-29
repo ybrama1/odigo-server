@@ -49,7 +49,7 @@ CNwMessage::Encode 0x1002b5f0 / Decode 0x1002b760:
 
 | offset | size | field |
 | --- | --- | --- |
-| 0 | 2 | opcode u16. Bit 7 of byte 0 = compression flag (below) |
+| 0 | 2 | opcode u16. Bit 7 of byte 0 = compression flag (below); opcode = low byte, e.g. 169 InstantResponse |
 | 2 | 1 | type/version: 0x43 normal; 2 = ACK; 3 = NACK |
 | 3 | 4 | message id u32 |
 | 7 | 2 | fragment seq u16 (<= 0x14) |

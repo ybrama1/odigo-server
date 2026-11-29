@@ -37,3 +37,14 @@ class TestEncoding(unittest.TestCase):
         self.assertEqual(transport.persistent_frame(b"abc"), b"\x4f" + u16(0) + u16(3) + b"abc")
         self.assertEqual(transport.http_reply(b"abc"),
                          b"HTTP/1.0 200 OK\r\nContent-length: 3\r\n\r\nabc")
+
+
+class TestTextMessage(unittest.TestCase):
+    def test_looks_like_a_real_client_message(self):
+        from odigo_server.decode import decode_message
+        from odigo_server.header import Header
+        from odigo_server.responses import text_message
+        raw = text_message(0x3EA9, dict(user_id=99999, nickname="Odigo Bot"), 1795984231, "hello")
+        m = decode_message(Header.parse(raw[:11]), raw[11:])
+        self.assertEqual((m.encryption_kind, m.origin_user_id, m.origin_message_id, m.f_s1, m.font["face"],
+                          m.text, m.send_to_user_id), (1, 99999, 0x3EA9, 0x415, "Arial", "hello", 1795984231))

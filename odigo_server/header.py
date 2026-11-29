@@ -1,6 +1,6 @@
 """The 11-byte message header. [V CNwMessage::Encode 0x1002b5f0 / Decode 0x1002b760]
 
-    u16 opcode (the 0x80 bit = payload is zlib)  u8 type  u32 msg_id
+    u16 opcode (bit 0x8000 = payload is zlib; opcodes go up to 255)  u8 type  u32 msg_id
     u16 seq  u16 total_seq          all big-endian
 
 type is 0x43 (the protocol version, CNwMessage::m_sProtocolVersion = 67) for
@@ -17,7 +17,7 @@ from .errors import DecodeError
 SIZE = 11
 PROTOCOL_VERSION, TYPE_ACK, TYPE_NACK = 0x43, 2, 3
 MAX_FRAGMENT = 0x14
-COMPRESSED = 0x80
+COMPRESSED = 0x8000   # bit 7 of the first byte [V OdigoNetProt 0x1000184b: test byte ptr [buf], 0x80]
 
 
 def strip_auth_block(buffer: bytes) -> bytes:

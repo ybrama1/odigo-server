@@ -141,6 +141,15 @@ REAL_ADD_FRIEND = bytes.fromhex(
     "86 9f 00 02 00 00 00 08 00 00 00 00 00 00 00 00".replace(" ", ""))
 
 
+class TestCompressionBit(unittest.TestCase):
+    def test_real_opcode_169_is_not_compressed(self):
+        """The client's InstantResponse (22:42:06 log) starts 00 a9: opcode 169, no zlib.
+        Reading 0x80 as the flag made it 'opcode 41, compressed' and zlib failed."""
+        h = Header.parse(bytes.fromhex("00a9430000 3ea9 0001 0001".replace(" ", "")))
+        self.assertEqual((h.opcode, h.compressed), (169, False))
+        self.assertEqual(Header.parse(bytes.fromhex("80 1b 43 00 00 00 09 00 01 00 01".replace(" ", ""))).compressed, True)
+
+
 class TestInstant(unittest.TestCase):
     def test_real_add_friend_request_keeps_its_head(self):
         m = decode(41, REAL_ADD_FRIEND, msg_id=0x3673)

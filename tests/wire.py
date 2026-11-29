@@ -17,7 +17,7 @@ def utf(s): return blob16(s.encode("utf-8"))
 
 
 def header(opcode, msg_id=1, type_=0x43, seq=0, total=0, compressed=False):
-    return struct.pack(">HBIHH", opcode | (0x80 if compressed else 0), type_, msg_id, seq, total)
+    return struct.pack(">HBIHH", opcode | (0x8000 if compressed else 0), type_, msg_id, seq, total)
 
 
 def message(opcode, body=b"", compress=False, **kw):
