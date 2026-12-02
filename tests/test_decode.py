@@ -92,7 +92,7 @@ class TestAckNack(unittest.TestCase):
         self.assertEqual((m.name, m.reason), ("Nack", "denied"))
 
 
-DEMOGRAPHICS = (str8("Yeshurun") + str8("Brama") + u8(19) + u8(0) + u8(0) + u8(0) + u8(1)
+DEMOGRAPHICS = (str8("Test") + str8("User") + u8(33) + u8(0) + u8(0) + u8(0) + u8(1)
                 + u64(0) + u8(1) + u8(2) + u8(3) + u16(0) + u8(2) + u8(1) + u8(2)
                 + utf("free text") + flag(False) + flag(True) + flag(True) + u16(0)
                 + flag(False) + u16(0))
@@ -103,7 +103,7 @@ class TestDemographics(unittest.TestCase):
         m = decode(7, AUTH + DEMOGRAPHICS + b"\xaa" * 64)
         d = m.demographics
         self.assertEqual((d["first_name"], d["age"], d["languages"], d["free_text"]),
-                         ("Yeshurun", 19, [1, 2], "free text"))
+                         ("Test", 33, [1, 2], "free text"))
         self.assertEqual(m.rsa_tail, b"\xaa" * 64)
 
     def test_update_without_and_with_version_tail(self):
@@ -115,7 +115,7 @@ class TestDemographics(unittest.TestCase):
         self.assertEqual((full["has_voice_chat"], full["str_84"]), (True, "c"))
 
 
-PARTNER = (u64(555) + u16(1) + str8("Yesh") + u64(0) + u8(0) + u8(0) + u8(1) + u8(0) * 4
+PARTNER = (u64(555) + u16(1) + str8("tester") + u64(0) + u8(0) + u8(0) + u8(1) + u8(0) * 4
            + flag(False) * 3 + flag(True) + flag(False) + u16(0) + str8("") + blob8(b"")
            + u8(0))
 FONT = str8("Arial") + u8(10) + flag(False) + flag(True) + u32(255) + u32(0xFFFFFF) + u16(0) + u32(0)
@@ -161,7 +161,7 @@ class TestInstant(unittest.TestCase):
         m = decode(41, instant())
         self.assertEqual((m.name, m.text, m.target_user_id), ("InstantMessage:Instant", "hello", 777))
         self.assertEqual((m.partner_details["nickname"], m.font["face"], m.more_brand_id),
-                         ("Yesh", "Arial", 1))
+                         ("tester", "Arial", 1))
         self.assertEqual(m.unparsed, b"")
 
     def test_without_optional_tail_and_with_ansi_text(self):
@@ -194,3 +194,4 @@ class TestEncodeDecodeRoundTrip(unittest.TestCase):
         out = {}
         decode_fields(spec, Reader(encode_fields(spec, values)), out)
         self.assertEqual(out, values)
+
