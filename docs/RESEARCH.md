@@ -1,20 +1,21 @@
-# Bringing Odigo 3.0 back online: how the protocol was reverse-engineered
+# Reverse-engineering the Odigo 3.0 protocol
 
-Odigo was an Israeli instant messenger, popular around 2000-2004. Its
-servers were shut down long ago, the protocol was never documented, and
-the client refuses to do anything without a server to talk to. This file
-is the story of how the protocol was recovered from the one thing that
-survived: the client itself.
+Odigo was an instant messenger popular around 2000-2004. Its servers
+were shut down long ago and the protocol was never documented, so the
+only surviving specification of it is the client itself. This document
+describes the research process that recovered the protocol, as ordered
+stages. Each stage notes the problems typical of that stage and how they
+are approached; the concrete results are the ones that occurred in this
+project.
 
-## Starting point
+## Stage 1: Obtaining and unpacking the client
 
-No source code, no specification, no server. The only artifact is the
-last client installer, `odigo3b_537eng.exe` (build 537), preserved by the
-Internet Archive's Wayback Machine capture of odigo.com from June 2004.
-
-The installer is a Wise self-extracting archive. REWise (an open-source
-Wise extractor, built from source) unpacks it into the program directory;
-the interesting part is `Bin/`:
+The vendor is gone, so the starting point is an archived installer:
+`odigo3b_537eng.exe` (build 537), preserved by the Internet Archive's
+Wayback Machine capture of odigo.com from June 2004. The installer is a
+Wise self-extracting archive; REWise, an open-source Wise extractor
+built from source, unpacks it into the program directory. The protocol
+lives in `Bin/`:
 
 | module | role in the protocol |
 | --- | --- |
@@ -25,63 +26,84 @@ the interesting part is `Bin/`:
 | OdigoSec.dll | RSA, used for the key exchange only |
 | OdigoEngineDll.dll | engine dispatch on the response side |
 
-## Method
+Typical problems at this stage: vendor sites and download mirrors rot,
+so captures have to be verified against each other (size, timestamps,
+internal version stamps), and old installer formats have no official
+extractors, so the unpacking tool itself has to be built and trusted
+first.
 
-Three techniques, each covering what the others cannot.
+## Stage 2: Static analysis of the binaries
 
-**Static analysis.** The DLLs are ordinary PE files (image base
-0x10000000), so `objdump -d -M intel` disassembles them directly. The
-message classes in OdigoMsg.dll all derive from CNwMessage and override
-Encode/Decode, so the wire layout of every message is spelled out as a
-chain of WriteShort/WriteLong/WriteBytes calls. Following those chains
-gave the field-by-field layout of every request, the 11-byte header
-written by CNwMessage::Encode, and the fragment limit (0x14) enforced in
-the header decode. Calls through the import table were resolved with a
-small PE import parser, so imported reader/writer calls show their real
-names instead of addresses. The exact instructions for the key functions
-are in [CLIENT_FUNCTIONS.md](CLIENT_FUNCTIONS.md).
+The DLLs are ordinary PE files (image base 0x10000000), so
+`objdump -d -M intel` disassembles them directly. Every message class in
+OdigoMsg.dll derives from CNwMessage and overrides Encode/Decode, so the
+wire layout of every message is spelled out as a chain of
+WriteShort/WriteLong/WriteBytes calls. Following those chains yields the
+field-by-field layout of every request, the 11-byte header written by
+CNwMessage::Encode, and the fragment limit (0x14) enforced in the header
+decode. The exact instructions of the key functions are quoted in
+[CLIENT_FUNCTIONS.md](CLIENT_FUNCTIONS.md).
 
-**Traffic analysis.** Once a first stub server answered anything, the
-client started talking, and every captured byte could be matched back to
-the disassembly. The capture is what pinned down the things static
-reading alone left ambiguous: exact header bytes on the wire, the auth
-block the client inserts after the opcode once it holds the server key,
-and the real response codes the engine accepts.
+Typical problems at this stage, all present here:
 
-**Iteration.** Implement a piece, point the unmodified client at it,
-watch what it sends next, fix, repeat. Every stage was confirmed against
-the real client, never against a simulation of it.
+* **Indirect calls.** C++ virtual dispatch hides call targets behind
+  vtables, and the linker folds identical functions, so the same address
+  answers to two names (ReadInt and ReadLong). Import-table calls have
+  to be resolved with a small PE import parser before the disassembly
+  reads as names instead of addresses.
+* **Unknown fields.** Not every field's meaning is recoverable from the
+  code that writes it. The working convention: name a field by its
+  object offset (`f_70`) until a capture proves its meaning, and never
+  invent a name.
+* **Constants that matter hide in arithmetic.** The compression flag is
+  bit 7 of the first header byte, the high bit of the u16 opcode, which
+  is why values above 255 in the opcode word are not opcodes at all.
 
-## What was hard
+## Stage 3: Traffic analysis
 
-**The login hash.** Login does not send the password; it sends an MD5.
-The construction is MD5 over a 19-byte prefix plus the password XORed
-with 0x52 and the inverted first four bytes of our own key blob. Getting
-this wrong by one byte means a silent rejection; the final proof was
-reproducing, bit for bit, the hash from a real captured login.
+Once a stub server answers anything, the client starts talking, and
+every captured byte can be matched back to the disassembly. Captures pin
+down what static reading leaves ambiguous: exact header bytes on the
+wire, the auth block the client inserts after the opcode once it holds
+the server key (`str8 token | 16 bytes machine id | u64 counter`), and
+the response codes the engine actually accepts.
 
-**The compression flag.** Some messages arrived zlib-compressed and some
-did not, with no length field to explain it. The flag turned out to be
-bit 7 of the first header byte, the high bit of the u16 opcode, which is
-why opcodes above 255 in the header are not opcodes at all. The client
-compresses only when the encoded body passes 300 bytes
-(CPostingAgent::PostToTarget).
+Typical problems at this stage:
 
-**The resend contract.** The client's outbox resends a request roughly
-every 10 seconds until a message with the response opcode (request +
-128) arrives. A server that answers with the wrong opcode, or answers
-correctly but too late, watches the client retry forever. SendOffline is
-the exception that cost a session: its ACK must use opcode 161.
+* **The client only talks when it is happy.** AuthResponse (164) must
+  carry `response_to_id` equal to the request and an RSA key that loads,
+  or the client never sends Registration; it retries the AuthRequest
+  every 10 seconds instead. A capture of a failing exchange shows
+  repetition, not errors.
+* **Compressed and plain traffic mix freely.** The client compresses
+  only when the encoded body passes 300 bytes
+  (CPostingAgent::PostToTarget), so captures alternate between zlib
+  streams and plain bytes under the same framing.
 
-**User ids can never repeat.** The client keeps every account it ever
-registered. If a recycled id appears, the client confuses the new account
-with the old one. The server starts new user ids from the current time
-so this cannot happen.
+## Stage 4: Iterative implementation
 
-**Server selection.** The client resolves `Network.OdigoRTServer`
-(fet.odigo.com, long dead) from `<Odigo>\Config\pen`, a small base64
-key-value file. Redirecting the client means rewriting that file, which
-`python -m odigo_server.clientconfig` does.
+Implement a piece, point the unmodified client at it, watch what it
+sends next, fix, repeat. Every stage is confirmed against the real
+client, never against a simulation of it. The problems this stage
+actually produced:
+
+* **The login hash.** Login sends an MD5, not the password: a 19-byte
+  prefix plus the password XORed with 0x52 and the inverted first four
+  bytes of the client's own key blob. One byte wrong is a silent
+  rejection; the proof of correctness is reproducing, bit for bit, the
+  hash from a real captured login.
+* **The resend contract.** The outbox resends a request roughly every
+  10 seconds until a message with the response opcode (request + 128)
+  arrives, so a wrong or late answer looks like endless retries.
+  SendOffline is the exception that costs a session: its ACK must use
+  opcode 161.
+* **User ids can never repeat.** The client keeps every account it ever
+  registered and confuses a recycled id with the old one, so the server
+  starts new ids from the current time.
+* **Server selection.** The client resolves `Network.OdigoRTServer`
+  (fet.odigo.com, long dead) from `<Odigo>\Config\pen`, a small base64
+  key-value file. Redirecting the client means rewriting that file;
+  `python -m odigo_server.clientconfig` does it.
 
 ## Design considerations, edge cases and open questions
 
