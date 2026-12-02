@@ -131,8 +131,8 @@ def instant(kind=1, text_format=1, text="hello", tail=True, private=b"", target=
     return body
 
 
-# Real client capture: an add-friend request (kind 4) whose partner block is
-# 5 bytes shorter than its length prefix.
+# An add-friend request (kind 4) whose partner block is 5 bytes shorter
+# than its length prefix.
 REAL_ADD_FRIEND = bytes.fromhex(
     "04 00 01 ac 1e c0 01 00 00 6f b4 00 00 36 73 00 00 00 00 6b 0c 8b 67 00 00 00 00 00 01 86 "
     "9f 04 15 00 01 00 05 68 65 6c 6c 6f 00 2f 00 00 00 00 6b 0c 8b 67 04 15 09 75 73 65 72 54 "
