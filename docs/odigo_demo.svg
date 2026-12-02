@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="500" font-family="DejaVu Sans Mono, monospace" font-size="15">
+<rect width="960" height="500" fill="#0d1117"/>
+<text x="22" y="41" fill="#7ee787" visibility="hidden">$ python -m odigo_server -v &amp;<set attributeName="visibility" to="visible" begin="0.40s"/></text>
+<text x="22" y="67" fill="#c9d1d9" visibility="hidden">listening on 0.0.0.0:2562<set attributeName="visibility" to="visible" begin="0.75s"/></text>
+<text x="22" y="93" fill="#c9d1d9" visibility="hidden">listening on 0.0.0.0:80<set attributeName="visibility" to="visible" begin="1.20s"/></text>
+<text x="22" y="119" fill="#7ee787" visibility="hidden">$ python -m examples.demo_session<set attributeName="visibility" to="visible" begin="1.65s"/></text>
+<text x="22" y="145" fill="#79c0ff" visibility="hidden">server&gt; [127.0.0.1] connected (persistent TCP)<set attributeName="visibility" to="visible" begin="2.00s"/></text>
+<text x="22" y="171" fill="#79c0ff" visibility="hidden">server&gt; Registration (opcode 7)<set attributeName="visibility" to="visible" begin="2.45s"/></text>
+<text x="22" y="197" fill="#e6edf3" visibility="hidden">client&gt; registered, server gave us user id 1796220845<set attributeName="visibility" to="visible" begin="2.90s"/></text>
+<text x="22" y="223" fill="#79c0ff" visibility="hidden">server&gt; Login (opcode 5)<set attributeName="visibility" to="visible" begin="3.35s"/></text>
+<text x="22" y="249" fill="#e6edf3" visibility="hidden">client&gt; logged in<set attributeName="visibility" to="visible" begin="3.80s"/></text>
+<text x="22" y="275" fill="#e6edf3" visibility="hidden">client&gt; to Odigo Bot: &quot;hi bot&quot;<set attributeName="visibility" to="visible" begin="4.25s"/></text>
+<text x="22" y="301" fill="#79c0ff" visibility="hidden">server&gt; InstantMessage:Instant (opcode 41)<set attributeName="visibility" to="visible" begin="4.70s"/></text>
+<text x="22" y="327" fill="#e6edf3" visibility="hidden">client&gt; from Odigo Bot: &quot;Hi! I am the Odigo bot. Nice to hear from you.&quot;<set attributeName="visibility" to="visible" begin="5.15s"/></text>
+<text x="22" y="353" fill="#79c0ff" visibility="hidden">server&gt; disconnected<set attributeName="visibility" to="visible" begin="5.60s"/></text>
+<text x="22" y="379" fill="#7ee787" visibility="hidden">$ python -m unittest discover -s tests<set attributeName="visibility" to="visible" begin="6.05s"/></text>
+<text x="22" y="405" fill="#c9d1d9" visibility="hidden">Ran 98 tests in 20.1s<set attributeName="visibility" to="visible" begin="6.40s"/></text>
+<text x="22" y="431" fill="#c9d1d9" visibility="hidden"><set attributeName="visibility" to="visible" begin="6.85s"/></text>
+<text x="22" y="457" fill="#7ee787" visibility="hidden">OK<set attributeName="visibility" to="visible" begin="7.30s"/></text>
+<text x="22" y="483" fill="#7ee787" visibility="hidden">$ █<set attributeName="visibility" to="visible" begin="8.05s"/><animate attributeName="opacity" values="1;0;1" dur="1.1s" begin="8.05s" repeatCount="indefinite"/></text>
+</svg>
