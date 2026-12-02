@@ -70,7 +70,7 @@ own because it is the one piece of the protocol that is arithmetic, not layout.
 gets search, GetUser, friend presence and ChatPartnersQuery for free, with no
 special case in those paths. Only two things know it exists: `_is_online`
 (always true) and `_bot_listens` (ACK, then a text reply from `bot.answer`).
-Swapping in an AI means changing that one function.
+Swapping in a different reply source means changing that one function.
 
 **Storage is one SQLite file.** `store.py` keeps users (id, login hash,
 names), friend pairs, offline messages and the server key. Standard library
