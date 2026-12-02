@@ -1,57 +1,60 @@
-# odigo_server
+# odigo-server
 
-A Python server for the Odigo 3.0 (2001) client protocol,
-reverse-engineered from the client binaries. It accepts the client's
-connection, decodes requests, and answers them from a SQLite user store.
-It is built up in stages toward a server a real client can use (see
-Status). No dependencies (Python 3.10+).
+A Python server for the Odigo 3.0 instant-messaging protocol (2001),
+reverse-engineered from the original client binaries. It lets the
+unmodified Odigo client register, log in, find users and exchange messages
+again, long after the official servers went offline. Pure standard library,
+Python 3.10+.
+
+## Why it exists
+
+The Odigo servers are gone and the client refuses to run without one. This
+project documents the wire protocol from the client's own disassembly and
+implements the server side of it, so the client works again. Every protocol
+claim carries a mark: `[V]` verified in the disassembly (address given),
+`[I]` inferred. Unknown fields keep their object offset as name (`f_70`)
+instead of an invented one.
 
 ## Status
 
-| Stage | What | State |
-|---|---|---|
-| 0 | AuthRequest answered with the server RSA key (the client sends this first) | done; first real-client log fixed this |
-| 1 | Register, log in, keep-alive, user storage | done, untested against the real client |
-| 2 | Presence and friend list (add/remove, online state, pushes) | done, untested against the real client |
-| 3 | Instant messages between two clients, ACKs, offline messages | done, untested against the real client |
-| 4 | User details (GetUser, GetUserNetDetails) | done, untested against the real client |
-| 5 | Offline poll (empty), user search by nickname, chat partners list, chat mode, picture GET, Reconnect, ads/plugins/new-friends stubs | done, untested against the real client; which users ChatPartnersQuery returns is assumed |
-| 6 | Built-in bot user (`bot.py`): always online, in search/friends/ChatPartnersQuery, answers text messages | done, tested only against our own byte-level client |
+Confirmed against the real client, from captured logs:
 
-Verified means checked against the client's disassembly (`[V]` in the
-docs); every stage is still untested against the real client's behaviour
-unless a real log says otherwise (the AuthRequest and Login steps are the
-ones a real log has confirmed). Wire layouts are mostly `[V]`; what the
-server should *decide* (who ChatPartnersQuery returns, what the client does
-with a refusal) is `[I]`.
+* RSA key handshake (AuthRequest), registration and login, including the
+  client's MD5 login hash
+* User search, chat-partner list and user-details queries
+* Instant messages to the built-in bot: delivered, ACKed, and the bot's
+  text reply accepted
+* Offline messages: SendOffline stored and ACKed with the opcode the
+  client's outbox waits for (161), then announced by KeepAlive and fetched
+  with GetOffline
 
-## Known limits
+Implemented and covered by tests, but exercised only by our own byte-level
+client so far: presence and friend-list pushes, client-to-client relay, the
+HTTP tunnel transport.
 
-* Requests carry a user id the server believes; it does not check that it
-  belongs to the connection (the real client may use a new connection per
-  request over the HTTP tunnel, so a strict check could break it). Fine on a
-  private network, not on the internet.
-* Nothing is encrypted after the key exchange, as in the original protocol.
-* Not answered: UserDetailsSync, PositionUpdate, CheckPresence,
-  SynchronizeFriendList and the graph queries (layouts not decoded).
+Open issue: the client process quits a few seconds after some server
+responses (the graph polling and the bot's reply). Under investigation;
+every exchange up to that point completes.
 
-## The bot
-
-User 99999, "Odigo Bot", is made at start-up. It is always online, found by
-search, friend list and chat-partner list like any user, and answers every
-plain text message sent to it. To change its reply, edit `answer(text)` in
-`odigo_server/bot.py`; nothing else needs to change.
-
-## Run
-
-Needs Python 3.10+ and nothing else.
+## Quick start
 
 ```
-python -m odigo_server              # ports 2562 (persistent TCP) and 80 (HTTP tunnel)
-python -m odigo_server --port 2562  # one port, no admin rights needed
-python -m odigo_server -v           # also log raw bytes
-python -m odigo_server --db my.db   # user database file (default odigo.db)
+python -m odigo_server          # ports 2562 (persistent TCP) and 80 (HTTP tunnel)
+python -m odigo_server -v       # also log raw bytes
+python -m odigo_server --db my.db
 ```
+
+Then point the client at it. The client reads its server from
+`<Odigo>\Config\pen`, shipped as `fet.odigo.com` / `216.33.42.72` (both
+dead), so close Odigo and run:
+
+```
+python -m odigo_server.clientconfig "C:\Program Files (x86)\Odigo\Config\pen" redirect 127.0.0.1
+```
+
+(writes `pen.bak`; `restore` undoes it; `show` prints the keys). Or add
+`127.0.0.1 fet.odigo.com` to the hosts file. Start the server, then Odigo.
+Nothing printed? See [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 As a library:
 
@@ -65,22 +68,53 @@ server = OdigoServer(("0.0.0.0", 2562), handlers)
 server.serve_forever()
 ```
 
-`message.name` is e.g. `Login`; fields are `message.fields["user_id"]` or
-`message.user_id`; `message.unparsed` holds bytes no field covered.
+## The bot
 
-## Point the real client at it
+User 99999, "Odigo Bot", is created at start-up. It is always online,
+visible in search, friend list and chat partners like any user, and answers
+every plain text message. Edit `answer(text)` in `odigo_server/bot.py` to
+change its reply; nothing else needs to change.
 
-The client reads its server from `<Odigo>\Config\pen`, shipped as
-`fet.odigo.com` / `216.33.42.72` (both dead), so it never reaches you. Close
-Odigo, then:
+## Architecture
+
+One file per step of the byte path: accept (`server.py`), frame
+(`transport.py`), header (`header.py`), decode (`decode.py` driven by
+`messages.py` and `schema.py`), act (`handlers.py` over a SQLite
+`store.py`), encode (`responses.py`).
+
+The key choice: messages are data, not classes. The original C++ has about
+60 message classes; porting them one class per message would be ~1,500
+lines of near-identical field reads for what is, on the wire, a flat list
+of fields. Here each layout is one string (`"user_id:u64 name:str8"`) with
+the address of the client's own Encode next to it as evidence, and a
+70-line schema module reads and writes any of them. Adding or fixing a
+message is a one-line edit.
+
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the choices.
+[docs/PROTOCOL.md](docs/PROTOCOL.md) is the wire spec.
+
+## Tests
 
 ```
-python -m odigo_server.clientconfig "C:\Program Files (x86)\Odigo\Config\pen" redirect 127.0.0.1
+python -m unittest discover -s tests
 ```
 
-(writes `pen.bak`; `restore` undoes it; `show` prints the keys). Start the
-server, then Odigo. Alternative: add `127.0.0.1 fet.odigo.com` to the hosts
-file. Nothing printed? See [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+83 tests. A second, independent encoder (`tests/wire.py`) is written from
+the spec, so decoding is checked against the spec and not against itself.
+Fixtures include messages captured from the real client, and whole
+conversations (register, log in, friends, messages, the bot) run over real
+sockets.
+
+## Known limits
+
+* Built for a private network. Requests carry a user id the server
+  believes without checking it against the connection, and traffic after
+  the key exchange is unencrypted, as in the original protocol.
+* The server stores the MD5 login hash the client sends; that hash alone
+  logs in (that is how the 2001 protocol works).
+* Not answered yet: UserDetailsSync, PositionUpdate, CheckPresence,
+  SynchronizeFriendList and the graph queries. An unanswered request is
+  logged, never answered wrongly.
 
 ## Layout
 
@@ -90,13 +124,13 @@ odigo_server/
   handlers.py    what the server does with each request (one method each)
   store.py       SQLite users
   auth.py        the login password hash the real client sends
-  bot.py         the built-in bot user; `answer()` is its reply
+  bot.py         the built-in bot user; answer() is its reply
   responses.py   server -> client layouts and message builders
-  transport.py   persistent-TCP and HTTP framing (both ways), fragments, zlib
-  header.py      11-byte header
+  transport.py   persistent-TCP and HTTP framing, fragments, zlib
+  header.py      the 11-byte header
   decode.py      header + body -> Message
   keys.py        the server RSA key sent in the AuthRequest reply
-  schema.py      field language: reads and writes it
+  schema.py      the field language: reads and writes it
   messages.py    every request, one line each, with binary evidence
   reader.py      wire primitives
   clientconfig.py  patch Config\pen
@@ -104,6 +138,3 @@ odigo_server/
 docs/            ARCHITECTURE.md (why), PROTOCOL.md (wire spec), TROUBLESHOOTING.md
 tests/           python -m unittest discover -s tests
 ```
-
-Evidence marks: `[V]` verified in the disassembly (address given), `[I]`
-inferred. Unknown fields keep their object offset as name (`f_70`).
