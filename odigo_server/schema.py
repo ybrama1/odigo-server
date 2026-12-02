@@ -1,8 +1,7 @@
 """A tiny field language, and the interpreter that decodes it.
 
-Every Odigo message is a flat list of fields in wire order, so each one is
-described by one string instead of one class, which `decode_fields` reads and
-`encode_fields` writes:
+Every message is a flat list of fields in wire order, each described by one
+string, which `decode_fields` reads and `encode_fields` writes:
 
     "user_id:u64 brand_id:u16 ids:[u64] note:str8"
 
@@ -16,9 +15,7 @@ Field types
     other names                           hooks in CUSTOM (a few special cases)
 
 The token `?` means "the fields after this exist only if bytes remain".
-Clients of different versions append optional tails, and the peer's version
-is not known while decoding, so tails are read in wire order while data is
-left. Whatever a block does not use is kept as `<name>_unparsed`.
+Whatever a block does not use is kept as `<name>_unparsed`.
 """
 
 import struct
@@ -79,7 +76,7 @@ _FIXED = {"u8": ">B", "u16": ">H", "u32": ">I", "u64": ">Q", "boolean": ">?", "c
 
 def encode_fields(spec: str, values: dict, charset: str = DEFAULT_CHARSET) -> bytes:
     """Write `values` in the order of `spec`. A missing value is zero / empty.
-    Only what replies need: fixed-size types, length-prefixed strings,
+    Supports what replies need: fixed-size types, length-prefixed strings,
     lists and inline structs ({Name}/incl16: a struct led by its own total size)."""
     return b"".join(_write(token.partition(":")[2], values.get(token.partition(":")[0]), charset)
                     for token in spec.split())
@@ -103,3 +100,4 @@ def _write(type_: str, value, charset: str) -> bytes:
     if isinstance(data, str):
         data = data.encode("utf-8" if type_ == "utf" else charset)
     return struct.pack(">H" if type_.endswith("16") or type_ == "utf" else ">B", len(data)) + data
+
