@@ -1,10 +1,8 @@
 """Threaded TCP server: accept the client, pull out messages, call you back.
 
-It decodes requests and hands them to your callback (see handlers.py),
-which answers with `conn.reply(...)`. Everything is logged on the
-"odigo_server" logger (INFO: connect, transport, each
-message; WARNING: anything undecodable; DEBUG: raw bytes), so a client that
-connects but sends nothing usable is visible.
+Requests are decoded and handed to your callback (see handlers.py), which
+answers with `conn.reply(...)`. Logged on the "odigo_server" logger (INFO:
+each message; WARNING: anything undecodable; DEBUG: raw bytes).
 """
 
 import logging
@@ -50,7 +48,7 @@ class Connection(socketserver.StreamRequestHandler):
             self.transport, read = "persistent TCP", transport.read_persistent_frame
         elif first == b"P":
             self.transport, read = "HTTP tunnel", transport.read_http_post
-        elif first == b"G":  # the client fetches pictures by HTTP GET (/odigo/image...); we have none
+        elif first == b"G":  # the client fetches pictures by HTTP GET; we have none
             self.transport = "HTTP GET"
             log.info("[%s] %s", self.peer, self.rfile.readline(65536).decode("latin-1").strip())
             self.wfile.write(transport.NOT_FOUND)
@@ -78,7 +76,7 @@ class Connection(socketserver.StreamRequestHandler):
         log.info("[%s] %s (opcode %d)", self.peer, message.name, header.opcode)
         try:
             self.server.on_message(message, self)
-        except Exception:  # a bug in one handler must not drop the client
+        except Exception:  # one bad handler must not drop the client
             log.exception("[%s] handler for %s failed", self.peer, message.name)
 
     def send(self, buffer: bytes) -> None:
@@ -88,7 +86,7 @@ class Connection(socketserver.StreamRequestHandler):
             with self.write_lock:
                 self.wfile.write(wrap(buffer))
                 self.wfile.flush()
-        except OSError as exc:  # the peer is gone; its own thread will notice and clean up
+        except OSError as exc:  # the peer is gone; its own thread will notice
             return log.info("[%s] not sent, connection lost (%s)", self.peer, exc)
         log.info("[%s] sent %d bytes", self.peer, len(buffer))
 
@@ -136,3 +134,4 @@ class OdigoServer(socketserver.ThreadingTCPServer):
         super().__init__(address, Connection)
         self.on_message, self.on_error, self.on_disconnect = on_message, on_error, on_disconnect
         self.charset = charset
+
