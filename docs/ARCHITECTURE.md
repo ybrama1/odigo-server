@@ -26,8 +26,7 @@ class per message gave ~1,500 lines of near-identical `read_x()` calls and a
 deep inheritance tree for what is, on the wire, a flat list of fields.
 `messages.py` states each layout as a string (`"user_id:u64 name:str8"`), and
 `schema.py` (70 lines) reads any of them. Adding or fixing a message is a
-one-line edit, and the evidence (address of the client's Encode) sits next
-to it.
+one-line edit.
 
 **Shared prefixes are strings.** The class chain Request -> Update ->
 Authenticated is three string constants joined with `+`.
@@ -41,7 +40,7 @@ only while bytes remain. Anything a block does not consume is kept
 same strings, and a round-trip test keeps the two in step (it found a real
 bug: `utf` was written in the ANSI code page). `responses.py` lists each
 response layout as a field string. Layouts are checked against the
-client's Decode and Encode functions, not guessed.
+client's Decode and Encode functions.
 
 **Handlers are methods named after messages.** (Instant messages share one
 method: the part of the name before the colon.) `Handlers.on_Login` etc.
@@ -103,3 +102,4 @@ family; `test_transport.py` covers both framings, fragments, zlib and a real
 `OdigoServer` on a local port (it waits for each arrival, so it does not depend on timing);
 `test_handlers.py` runs whole conversations (login, friends, messages, the bot) over real sockets; `test_clientconfig.py` covers the pen file.
 Run: `python -m unittest discover -s tests`.
+
