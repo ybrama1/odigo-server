@@ -44,10 +44,9 @@ python -m odigo_server -v       # also log raw bytes
 python -m odigo_server --db my.db
 ```
 
-You need the original Windows client, Odigo 3.0. The vendor is long gone,
-but the installer from Odigo's own site is archived at the Wayback Machine:
-<https://web.archive.org/web/20040603134827/http://www.odigo.com:80/30/odigo3b_537eng.exe>
-(build 537, English, from odigo.com in June 2004).
+You need the original Odigo 3.0 client. It is not hosted here; the
+vendor's own installer is preserved by the Internet Archive:
+[odigo3b_537eng.exe from odigo.com (archived copy)](https://web.archive.org/web/20040603134827/http://www.odigo.com:80/30/odigo3b_537eng.exe).
 
 Then point the client at it. The client reads its server from
 `<Odigo>\Config\pen`, shipped as `fet.odigo.com` / `216.33.42.72` (both
@@ -95,8 +94,20 @@ the address of the client's own Encode next to it as evidence, and a
 70-line schema module reads and writes any of them. Adding or fixing a
 message is a one-line edit.
 
+How a registration travels from the client's wizard through its engine
+to the server and back:
+
+![Registration flow: client UI, engine, network layer, server](docs/odigo_registration_flow.svg)
+
+The byte layout each message class writes on the wire:
+
+![Wire byte layout per message class](docs/odigo_buffer_layout.svg)
+
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the choices.
-[docs/PROTOCOL.md](docs/PROTOCOL.md) is the wire spec.
+[docs/PROTOCOL.md](docs/PROTOCOL.md) is the wire spec. The server
+responses by opcode, with what the client does with each:
+
+![Server responses by opcode and their wire fields](docs/odigo_server_responses.svg)
 
 ## Tests
 
@@ -143,4 +154,3 @@ odigo_server/
 docs/            ARCHITECTURE.md (why), PROTOCOL.md (wire spec), TROUBLESHOOTING.md
 tests/           python -m unittest discover -s tests
 ```
-
