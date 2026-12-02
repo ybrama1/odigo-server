@@ -1,5 +1,7 @@
 # odigo-server
 
+[![tests](https://github.com/ybrama1/odigo-server/actions/workflows/tests.yml/badge.svg)](https://github.com/ybrama1/odigo-server/actions/workflows/tests.yml)
+
 A Python server for the Odigo 3.0 instant-messaging protocol (2001),
 reverse-engineered from the original client binaries. It lets the
 unmodified Odigo client register, log in, find users and exchange messages
@@ -152,3 +154,8 @@ docs/            ARCHITECTURE.md (why), PROTOCOL.md (wire spec), TROUBLESHOOTING
                  CLIENT_FUNCTIONS.md (the client's key functions in assembly)
 tests/           python -m unittest discover -s tests
 ```
+
+## License
+
+[PolyForm Noncommercial 1.0.0](LICENSE): free to use, change and share for
+non-commercial purposes. Commercial use needs separate permission.
