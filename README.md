@@ -92,6 +92,10 @@ and a 70-line
 schema module reads and writes any of them. Adding or fixing a
 message is a one-line edit.
 
+Every message the client can send, by opcode:
+
+![Protocol opcodes grouped by purpose](docs/odigo_opcodes.svg)
+
 The byte layout each message class writes on the wire:
 
 ![Wire byte layout per message class](docs/odigo_buffer_layout.svg)
