@@ -131,8 +131,8 @@ def instant(kind=1, text_format=1, text="hello", tail=True, private=b"", target=
     return body
 
 
-# Captured from the real client: it sent "hello" to the bot as an add-friend request (kind 4).
-# Its partner block is 5 bytes shorter than its length prefix, which used to fail the decode.
+# Real client capture: an add-friend request (kind 4) whose partner block is
+# 5 bytes shorter than its length prefix.
 REAL_ADD_FRIEND = bytes.fromhex(
     "04 00 01 ac 1e c0 01 00 00 6f b4 00 00 36 73 00 00 00 00 6b 0c 8b 67 00 00 00 00 00 01 86 "
     "9f 04 15 00 01 00 05 68 65 6c 6c 6f 00 2f 00 00 00 00 6b 0c 8b 67 04 15 09 75 73 65 72 54 "
@@ -143,8 +143,7 @@ REAL_ADD_FRIEND = bytes.fromhex(
 
 class TestCompressionBit(unittest.TestCase):
     def test_real_opcode_169_is_not_compressed(self):
-        """The client's InstantResponse (22:42:06 log) starts 00 a9: opcode 169, no zlib.
-        Reading 0x80 as the flag made it 'opcode 41, compressed' and zlib failed."""
+        """An InstantResponse starts 00 a9: opcode 169, no zlib."""
         h = Header.parse(bytes.fromhex("00a9430000 3ea9 0001 0001".replace(" ", "")))
         self.assertEqual((h.opcode, h.compressed), (169, False))
         self.assertEqual(Header.parse(bytes.fromhex("80 1b 43 00 00 00 09 00 01 00 01".replace(" ", ""))).compressed, True)
