@@ -58,7 +58,7 @@ class TestStore(unittest.TestCase):
 
 class TestSessions(unittest.TestCase):
     def test_closing_an_old_connection_keeps_the_user_online_on_the_new_one(self):
-        """The real client logs in on one connection and reconnects on another."""
+        """The client logs in on one connection and reconnects on another."""
         class Conn:
             user_id = None
             push = lambda self, make: None
@@ -70,12 +70,12 @@ class TestSessions(unittest.TestCase):
         self.assertNotIn(5, handlers.online)
 
 
-# Real client capture: AuthRequest
+# AuthRequest
 REAL_AUTH_REQUEST = bytes.fromhex(
     "00 24 43 00 00 6b 41 00 01 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 c5 2d 97 3d 1a aa 90 bb 4f b6 6d a3 5b f1 38 c6 04 15 02")
 
 
-# Real client capture: Registration, with the auth block after the opcode
+# Registration, with the auth block after the opcode
 REAL_REGISTRATION = bytes.fromhex(
     "00 07 18 46 6b 6f 6e 2b 5a 6b 6f 4e 74 52 56 53 7a 69 39 31 45 35 4c 47 41 3d 3d 5b fa ac 96 f6 bd 2b 89 40 65 ac fc 28 c0 67 91 00 00 00 00 00 00 4e a5 43 00 00 6b 46 00 01 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 5b fa ac 96 f6 bd 2b 89 40 65 ac fc 28 c0 67 91 82 01 80 a1 e4 d5 70 03 43 99 96 07 d1 a4 f0 7d b6 cc 9d 33 f1 f8 cd 64 12 60 27 1e c2 47 d9 ca ca 46 f5 0b 15 79 1f 0a 0c e3 de 61 86 e0 fa a4 f3 67 14 de 69 ab 60 97 1f ed a4 03 b9 13 a9 08 19 b0 2c 11 91 77 da cf 00 94 23 88 fd a5 aa 56 52 f2 4c 61 3d 02 07 6a 9c 64 22 cb 37 b6 90 05 4a f8 cb 73 78 70 4c 0a a1 01 48 9e 44 be 63 69 f4 8c 9d 77 ae ca cb 1e 21 cd 88 2d 82 94 e6 30 d5 ae 00 08 74 65 73 74 4e 61 6d 65 00 00 00 03 01 00 00 00 17 84 4e bb 00 00 00 00 00 00 01 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 0a 00 00 00 00 00 00 00 00 00 00 00 01 04 15")
 
@@ -268,7 +268,7 @@ class TestServer(unittest.TestCase):
         self.assertEqual(reply.unparsed, b"")
 
     def test_add_friend_request_to_the_bot_is_acked(self):
-        """The real client's "hello" to the bot was an add-friend request that we could not decode."""
+        """The client's "hello" to the bot was an add-friend request that we could not decode."""
         from tests.test_decode import REAL_ADD_FRIEND
         a = Client(self)
         self.assertEqual(a.call(message(41, REAL_ADD_FRIEND, msg_id=0x3673)), (41, u32(0x3673) + u32(0)))
@@ -356,7 +356,7 @@ class TestServer(unittest.TestCase):
         self.assertEqual(a.call(search("zzz", 33))[1], u32(33) + flag(0) + u8(0) + u16(0))
 
     def test_search_start_record_counts_from_one(self):
-        """The real client asks for record 1 first; that must not skip the first match (the bot)."""
+        """The client asks for record 1 first; that must not skip the first match (the bot)."""
         a = Client(self)
         a_id = a.register()
         body = (u64(a_id) + u16(7) + u64(0) + str16("") + str16("") + str16("Odigo bot")
