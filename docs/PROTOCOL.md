@@ -136,6 +136,31 @@ use opcodes 1 and 2 with header type byte 2 and 3.
   right after the fixed demographics prefix. The demographics version tails
   are decoded for opcode 15 only.
 
+## 8. Session states
+
+One connection moves through these states:
+
+| state | entered when | the client may send | left when |
+| --- | --- | --- | --- |
+| Connected | TCP accept (either transport) | AuthRequest (36) | AuthResponse (164) arrives |
+| Keys exchanged | AuthResponse accepted | Registration (7) or Login (5) | RespCode 1 in the answer |
+| In session | Registration/Login accepted | everything else | disconnect or Reconnect |
+| Resumed | Reconnect (37) accepted | everything else | disconnect |
+
+![Session states](odigo_session_states.svg)
+
+Rules that hold in every state:
+
+* The outbox resends a request about every 10 s until the response
+  (request + 128) arrives, so a dropped answer looks like a repeated
+  request, not an error.
+* Any framing violation (bad magic, oversized frame, fragment number
+  above 20, bad zlib) closes the connection; the client just reconnects
+  and starts again from Connected.
+* Registration and Login both end in the same In session state; the
+  demographics sync (15) and presence flow are independent of how the
+  session started.
+
 ## Server -> client responses (`responses.py`)
 
 A response to request opcode N has opcode N + 128, header type 0x43, seq
