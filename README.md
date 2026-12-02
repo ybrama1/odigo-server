@@ -44,6 +44,11 @@ python -m odigo_server -v       # also log raw bytes
 python -m odigo_server --db my.db
 ```
 
+You need the original Windows client, Odigo 3.0. The vendor is long gone,
+but the installer from Odigo's own site is archived at the Wayback Machine:
+<https://web.archive.org/web/20040603134827/http://www.odigo.com:80/30/odigo3b_537eng.exe>
+(build 537, English, from odigo.com in June 2004).
+
 Then point the client at it. The client reads its server from
 `<Odigo>\Config\pen`, shipped as `fet.odigo.com` / `216.33.42.72` (both
 dead), so close Odigo and run:
@@ -138,3 +143,4 @@ odigo_server/
 docs/            ARCHITECTURE.md (why), PROTOCOL.md (wire spec), TROUBLESHOOTING.md
 tests/           python -m unittest discover -s tests
 ```
+
