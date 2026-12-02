@@ -72,6 +72,14 @@ server = OdigoServer(("0.0.0.0", 2562), handlers)
 server.serve_forever()
 ```
 
+## Demo
+
+A scripted client session against the server: register, log in, send a
+text message to the built-in bot, get its reply. Then the test suite.
+The script is [examples/demo_session.py](examples/demo_session.py).
+
+![Demo session against the server](docs/odigo_demo.svg)
+
 ## The bot
 
 User 99999, "Odigo Bot", is created at start-up. It is always online,
@@ -114,11 +122,15 @@ responses by opcode, with what the client does with each:
 python -m unittest discover -s tests
 ```
 
-83 tests. A second, independent encoder (`tests/wire.py`) is written from
+98 tests. A second, independent encoder (`tests/wire.py`) is written from
 the spec, so decoding is checked against the spec and not against itself.
 Fixtures include messages captured from the client, and whole
 conversations (register, log in, friends, messages, the bot) run over
-sockets.
+sockets. `tests/test_fuzz.py` throws malformed input at the parser:
+random buffers, every truncation and single-bit flips of a valid login,
+bad zlib streams, decompression bombs, oversized frames, fragment floods.
+Garbage must come back as a clean decode error, never a crash, and the
+next good message must still work.
 
 ## Known limits
 
@@ -130,6 +142,28 @@ sockets.
 * Not answered yet: UserDetailsSync, PositionUpdate, CheckPresence,
   SynchronizeFriendList and the graph queries. An unanswered request is
   logged, never answered wrongly.
+
+## Future work
+
+* Answer the requests listed above; the wire layouts are decoded already,
+  what is missing is the behavior the client expects behind them.
+* Challenge type 1 of the key exchange (login without the preference
+  flag), a constant-based path the engine also accepts.
+* The chat-room protocol: the client expects a separate conference
+  server, and PositionUpdate is how it finds one.
+* Picture hosting: the client fetches avatars over plain HTTP GET; the
+  server answers 404 today.
+
+## Provenance and ethics
+
+Everything in this repository is my own work. No vendor source code,
+leaked material or proprietary files are included, and the original
+client is not hosted or distributed here; the write-ups only describe
+what it does. The protocol was recovered independently, from the client
+binaries and observed traffic, for interoperability and as a learning
+exercise in reverse engineering. The client is a 2001 artifact that no
+longer connects to any service; this project gives it a server to talk
+to again, nothing more.
 
 ## Layout
 
@@ -151,6 +185,7 @@ odigo_server/
   clientconfig.py  patch Config\pen
   cli.py         python -m odigo_server
 docs/            ARCHITECTURE.md (why), PROTOCOL.md (wire spec), TROUBLESHOOTING.md,
+                 RESEARCH.md (how the protocol was recovered),
                  CLIENT_FUNCTIONS.md (the client's key functions in assembly)
 tests/           python -m unittest discover -s tests
 ```
