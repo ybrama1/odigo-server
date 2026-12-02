@@ -1,14 +1,12 @@
-"""Point the Odigo client at your own server by patching its ``Config\\pen``.
+"""Point the client at your own server by patching its ``Config\\pen``.
 
-The client reads its server from ``<Odigo>\\Config\\pen`` [V OdigoNet
-CTcpNetConnection::Create 0x10003ec0]: it resolves ``Network.OdigoRTServer``
-(shipped as fet.odigo.com, which no longer exists) and, if that fails, uses
-``Network.OdigoRTServerIp`` (216.33.42.72, also dead). It then connects to
-``Network.OdigoPort`` (2562) or ``Network.OdigoTcpPort`` (80). So an
-unmodified client never reaches a local server.
+The client resolves ``Network.OdigoRTServer`` (shipped as fet.odigo.com,
+dead) and, if that fails, uses ``Network.OdigoRTServerIp`` (also dead). It
+then connects to ``Network.OdigoPort`` (2562) or ``Network.OdigoTcpPort``
+(80). So an unmodified client never reaches a local server.
 
-File format [V, round-trips the shipped file byte for byte]: u16 LE entry
-count, then per entry u8 length + base64(key), u8 length + base64(value).
+File format: u16 LE entry count, then per entry u8 length + base64(key),
+u8 length + base64(value).
 
     python -m odigo_server.clientconfig PEN show
     python -m odigo_server.clientconfig PEN redirect 127.0.0.1
@@ -95,3 +93,4 @@ def main(argv=None) -> int:
         print("patched (backup: pen.bak); restart Odigo, it reads the file at start-up")
     _show(entries)
     return 0
+
