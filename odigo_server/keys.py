@@ -1,9 +1,7 @@
 """The server's RSA key, which the client asks for before registering.
 
-The client sends an AuthRequest, takes the key from the reply and encrypts a
-secret with it (PKCS#1 v1.5, type 2) before it sends Registration [V
-CCryptoRsa::EncryptPublicImpl 0x10004310, client 0x1003ab40]. Key format
-[V CPublicKey::SerializeFromArray 0x10005e00, RSAREF style, big-endian]:
+The client takes the key from the AuthRequest reply and encrypts a secret
+with it (PKCS#1 v1.5, type 2). Key blob format, big-endian:
 `bits:u16 | exponent:128 bytes | modulus:128 bytes`.
 """
 
@@ -54,9 +52,10 @@ class ServerKey:
                 + self.n.to_bytes(SIZE, "big"))
 
     def decrypt(self, block: bytes) -> bytes:
-        """The secret inside one encrypted block; ValueError if the padding is wrong."""
+        """The secret inside one encrypted block; ValueError on bad padding."""
         plain = pow(int.from_bytes(block, "big"), self.d, self.n).to_bytes(SIZE, "big")
         end = plain.find(b"\0", 2)
         if plain[:2] != b"\0\2" or end < 10:
             raise ValueError("bad PKCS#1 padding")
         return plain[end + 1:]
+
