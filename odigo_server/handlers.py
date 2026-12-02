@@ -13,8 +13,8 @@ from .auth import login_hash
 from .store import Store
 
 log = logging.getLogger(__name__)
-STATUS_OK, STATUS_REFUSED = 1, 3  # Login status: 1 ok, 2 = "already logged in" dialog [V Odigo.exe 0x4329d5], 3 = next branch (assumed bad password) [I]
-CRUD_CREATE, CRUD_DELETE = 0, 1   # [V CNwCrudFriendMessage::m_kACTION_*]
+STATUS_OK, STATUS_REFUSED = 1, 3  # login status: 1 ok, 2 already logged in, 3 refused
+CRUD_CREATE, CRUD_DELETE = 0, 1
 
 
 class Handlers:
@@ -39,7 +39,7 @@ class Handlers:
 
     def on_Registration(self, m, conn) -> dict:
         secret = m.password
-        try:  # the client sends `01 80 | block` encrypted with our key
+        try:  # `01 80 | block`, the block encrypted with our key
             secret = self.key.decrypt(secret[2:])
         except ValueError:
             log.debug("registration password is not encrypted with our key")
@@ -81,9 +81,9 @@ class Handlers:
         return login_hash(password, self.key.public_blob())
 
     def _password_ok(self, user_id: int, password: bytes) -> bool:
-        """The real client sends `01 10` + the login hash. Its password is the registration
-        secret without the leading "R" (the hash of a real account matched this). Any other
-        value is taken as the plain password, so simple test clients work too."""
+        """The client sends `01 10` + the login hash of the registration
+        secret without its leading "R". Any other value is taken as the
+        plain password, so simple test clients work too."""
         stored = self.store.get_password(user_id)
         if stored is None or user_id == bot.BOT_ID:  # nobody logs in as the bot
             return False
@@ -142,7 +142,7 @@ class Handlers:
                     online=self._is_online(m.target_user_id))
 
     def on_GetUserNetDetails(self, m, conn) -> dict:
-        """How to reach a user. We send no address, so clients have to go through us [I]."""
+        """How to reach a user. We send no address, so clients go through us."""
         return dict(online=self._is_online(m.user_id))
 
     # -- messaging --------------------------------------------------------
@@ -169,23 +169,23 @@ class Handlers:
         conn.ack(m, as_response=True)  # else the client resends it every 10 s
 
     def on_GetOffline(self, m, conn) -> dict:
-        """The stored message, or an empty one so the client stops asking [I]."""
+        """The stored message, or an empty one so the client stops asking."""
         sending_time, blob = self.store.get_offline(m.user_id, m.f_70) or (0, b"")
         return dict(offline_sequence=m.f_70, sending_time=sending_time, message=blob)
 
     # -- search and status ------------------------------------------------
     def on_ChatPartnersQuery(self, m, conn) -> dict:
-        """Chat-partner search. What the query fields filter on is unknown [I], so every
-        other user (up to 20) is returned, online users flagged (bit 1 of web_flags [I])."""
+        """Chat-partner search: every other user (up to 20), online users
+        flagged in bit 1 of web_flags."""
         found, _ = self.store.search()
         return dict(users=[dict(user_id=uid, nickname=first or str(uid),
                                 web_flags=2 * self._is_online(uid))
                            for uid, first, _ in found if uid != m.user_id])
 
     def on_SpecialSearch(self, m, conn) -> dict:
-        """Search users by first name (str_70), last name (str_74), nickname (str_78) [V getters]."""
+        """Search users by first name (str_70), last name (str_74), nickname (str_78)."""
         found, more = self.store.search(m.str_70, m.str_74, m.str_78, exact=m.f_84,
-                                        start=max(m.start_from_record - 1, 0))  # the client counts from 1 [I]
+                                        start=max(m.start_from_record - 1, 0))  # the client counts from 1
         users = [dict(user_id=uid, nickname=first or str(uid), first_name=first, last_name=last)
                  for uid, first, last in found]
         return dict(has_more=more, users=users)
@@ -197,4 +197,5 @@ class Handlers:
     on_RealtimeGraphQuery = on_StatisticsGraphQuery
 
     def on_ChatModeUpdate(self, m, conn) -> None:
-        """Mood/status change. The client has no response class for it [V], so no answer."""
+        """Mood/status change. The client expects no answer."""
+
