@@ -11,9 +11,9 @@ FIRST_USER_ID = 100000
 
 class Store:
     def __init__(self, path: str = ":memory:", first_user_id: int = FIRST_USER_ID) -> None:
-        # The client keeps every user it ever registered; registering an id it already has
-        # fails with E012 [V AddUser 0x1000ac20 refuses an existing id]. So ids must not
-        # restart after the database is deleted: the caller passes a floor such as the clock.
+        # The client keeps every user it ever registered; reusing an id
+        # fails. So ids must not restart after the database is deleted: the
+        # caller passes a floor such as the clock.
         self._first_id = first_user_id
         if path != ":memory:":  # the file holds the server's private key and the users' secrets
             os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
@@ -61,7 +61,7 @@ class Store:
 
     def search(self, first="", last="", nick="", exact=False, start=0, limit=20):
         """Users matching every non-empty term (case-insensitive; prefix unless `exact`).
-        The nickname is the first name [I]. Returns (page of (id, first, last), has_more)."""
+        The nickname is the first name. Returns (page of (id, first, last), has_more)."""
         sql, args = "SELECT user_id, first_name, last_name FROM users WHERE 1", []
         for column, term in (("first_name", first), ("last_name", last), ("first_name", nick)):
             if term:
@@ -111,3 +111,4 @@ class Store:
     def get_offline(self, user_id: int, seq: int) -> tuple[int, bytes] | None:
         rows = self._run("SELECT sent_at, blob FROM offline WHERE user_id = ? AND seq = ?", (user_id, seq))
         return tuple(rows[0]) if rows else None
+
