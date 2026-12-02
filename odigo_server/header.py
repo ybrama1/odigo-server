@@ -1,12 +1,9 @@
-"""The 11-byte message header. [V CNwMessage::Encode 0x1002b5f0 / Decode 0x1002b760]
+"""The 11-byte message header, all big-endian:
 
-    u16 opcode (bit 0x8000 = payload is zlib; opcodes go up to 255)  u8 type  u32 msg_id
-    u16 seq  u16 total_seq          all big-endian
+    u16 opcode (bit 0x8000 = payload is zlib)  u8 type  u32 msg_id  u16 seq  u16 total_seq
 
-type is 0x43 (the protocol version, CNwMessage::m_sProtocolVersion = 67) for
-normal messages, 2 for ACK, 3 for NACK (chosen by this byte, not by the opcode
-[V OdigoNetProt 0x10002611]). seq and total_seq are
-fragment numbers, both at most 0x14.
+type is 0x43 (the protocol version) for normal messages, 2 for ACK, 3 for NACK.
+seq and total_seq are fragment numbers.
 """
 
 import struct
@@ -17,14 +14,13 @@ from .errors import DecodeError
 SIZE = 11
 PROTOCOL_VERSION, TYPE_ACK, TYPE_NACK = 0x43, 2, 3
 MAX_FRAGMENT = 0x14
-COMPRESSED = 0x8000   # bit 7 of the first byte [V OdigoNetProt 0x1000184b: test byte ptr [buf], 0x80]
+COMPRESSED = 0x8000   # high bit of the opcode word
 
 
 def strip_auth_block(buffer: bytes) -> bytes:
-    """Drop the block the client puts between the opcode and the rest of the
-    header once it has our key: `str8 token (base64) | 16 bytes machine id |
-    u64 counter`, 49 bytes in the one real capture (Registration). What it is
-    for is [I]; it is recognised by the type byte not being where it belongs."""
+    """Drop the auth block the client inserts after the opcode once it has
+    our key: `str8 token | 16 bytes machine id | u64 counter`. Recognised by
+    the type byte being out of place."""
     if len(buffer) > 3 and buffer[2] not in (PROTOCOL_VERSION, TYPE_ACK, TYPE_NACK):
         return buffer[:2] + buffer[3 + buffer[2] + 16 + 8:]
     return buffer
@@ -57,3 +53,4 @@ class Header:
     def new(cls, opcode: int, msg_id: int, type_: int = PROTOCOL_VERSION) -> "Header":
         """A header for a single-fragment, uncompressed message."""
         return cls(opcode, type_, msg_id, 1, 1, False)
+
