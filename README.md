@@ -9,15 +9,13 @@ Python 3.10+.
 ## Why it exists
 
 The Odigo servers are gone and the client refuses to run without one. This
-project documents the wire protocol from the client's own disassembly and
-implements the server side of it, so the client works again. Every protocol
-claim carries a mark: `[V]` verified in the disassembly (address given),
-`[I]` inferred. Unknown fields keep their object offset as name (`f_70`)
-instead of an invented one.
+project documents the wire protocol from the client's own code and
+implements the server side of it, so the client works again. Unknown fields
+keep their object offset as name (`f_70`) instead of an invented one.
 
 ## Status
 
-Confirmed against the real client, from captured logs:
+What works with the client today:
 
 * RSA key handshake (AuthRequest), registration and login, including the
   client's MD5 login hash
@@ -90,14 +88,9 @@ The key choice: messages are data, not classes. The original C++ has about
 60 message classes; porting them one class per message would be ~1,500
 lines of near-identical field reads for what is, on the wire, a flat list
 of fields. Here each layout is one string (`"user_id:u64 name:str8"`) with
-the address of the client's own Encode next to it as evidence, and a
-70-line schema module reads and writes any of them. Adding or fixing a
+and a 70-line
+schema module reads and writes any of them. Adding or fixing a
 message is a one-line edit.
-
-How a registration travels from the client's wizard through its engine
-to the server and back:
-
-![Registration flow: client UI, engine, network layer, server](docs/odigo_registration_flow.svg)
 
 The byte layout each message class writes on the wire:
 
@@ -117,8 +110,8 @@ python -m unittest discover -s tests
 
 83 tests. A second, independent encoder (`tests/wire.py`) is written from
 the spec, so decoding is checked against the spec and not against itself.
-Fixtures include messages captured from the real client, and whole
-conversations (register, log in, friends, messages, the bot) run over real
+Fixtures include messages captured from the client, and whole
+conversations (register, log in, friends, messages, the bot) run over
 sockets.
 
 ## Known limits
@@ -139,7 +132,7 @@ odigo_server/
   server.py      accept clients, detect transport, call the handlers
   handlers.py    what the server does with each request (one method each)
   store.py       SQLite users
-  auth.py        the login password hash the real client sends
+  auth.py        the login password hash the client sends
   bot.py         the built-in bot user; answer() is its reply
   responses.py   server -> client layouts and message builders
   transport.py   persistent-TCP and HTTP framing, fragments, zlib
@@ -147,7 +140,7 @@ odigo_server/
   decode.py      header + body -> Message
   keys.py        the server RSA key sent in the AuthRequest reply
   schema.py      the field language: reads and writes it
-  messages.py    every request, one line each, with binary evidence
+  messages.py    every request, one line each
   reader.py      wire primitives
   clientconfig.py  patch Config\pen
   cli.py         python -m odigo_server
