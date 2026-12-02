@@ -144,6 +144,7 @@ odigo_server/
   reader.py      wire primitives
   clientconfig.py  patch Config\pen
   cli.py         python -m odigo_server
-docs/            ARCHITECTURE.md (why), PROTOCOL.md (wire spec), TROUBLESHOOTING.md
+docs/            ARCHITECTURE.md (why), PROTOCOL.md (wire spec), TROUBLESHOOTING.md,
+                 CLIENT_FUNCTIONS.md (the client's key functions in assembly)
 tests/           python -m unittest discover -s tests
 ```
